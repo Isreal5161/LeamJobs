@@ -188,6 +188,7 @@ function ContractPage({ role }: ContractPageProps) {
   const [showCancellationConfirmation, setShowCancellationConfirmation] = useState(false);
   const cancellationCloseRef = useRef<HTMLButtonElement>(null);
   const autoVerificationKey = useRef('');
+  const fundingRequestInFlight = useRef(false);
   const transactionId = searchParams.get('transaction_id');
   const providerReference = searchParams.get('tx_ref');
   const returnStatus = searchParams.get('status');
@@ -343,6 +344,14 @@ function ContractPage({ role }: ContractPageProps) {
   useEffect(() => {
     if ((role !== 'EMPLOYER' && role !== 'ADMIN') || !token || !contractId) return;
     if (role === 'ADMIN' && !canAdminFund) return;
+    if (role === 'EMPLOYER' && (transactionId || providerReference || returnStatus)) {
+      const params = new URLSearchParams({ contractId });
+      if (providerReference) params.set('providerReference', providerReference);
+      if (transactionId) params.set('transaction_id', transactionId);
+      if (returnStatus) params.set('status', returnStatus);
+      navigate(`/employer/contracts/payment-result?${params.toString()}`, { replace: true });
+      return;
+    }
     if (!transactionId && (providerReference || returnStatus)) {
       setMessage('Payment has not been confirmed. A transaction reference was not returned, so payment status cannot be checked here.');
       const next = new URLSearchParams(searchParams);
@@ -356,10 +365,11 @@ function ContractPage({ role }: ContractPageProps) {
     if (autoVerificationKey.current === attemptKey) return;
     autoVerificationKey.current = attemptKey;
     void verifyReturnedPayment(transactionId, providerReference);
-  }, [canAdminFund, contractId, providerReference, returnStatus, role, searchParams, setSearchParams, token, transactionId]);
+  }, [canAdminFund, contractId, navigate, providerReference, returnStatus, role, searchParams, setSearchParams, token, transactionId]);
 
   const fundContract = async () => {
-    if (!token || !contractId || (role === 'ADMIN' && !canAdminFund) || isMutating) return;
+    if (!token || !contractId || (role === 'ADMIN' && !canAdminFund) || isMutating || fundingRequestInFlight.current) return;
+    fundingRequestInFlight.current = true;
     setIsMutating(true);
     setError('');
     setShowFundingReview(false);
@@ -402,6 +412,7 @@ function ContractPage({ role }: ContractPageProps) {
       setError('Payment could not be started. Please try again.');
       setMessage('');
     } finally {
+      fundingRequestInFlight.current = false;
       setIsMutating(false);
     }
   };

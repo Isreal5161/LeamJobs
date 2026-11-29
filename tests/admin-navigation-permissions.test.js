@@ -202,6 +202,10 @@ test('direct nested routes require their actual permission combinations', () => 
   assert.equal(isAdminRouteAllowed('/admin/jobs/123/applicants/456', staff(['jobs.view'])), false);
   assert.equal(isAdminRouteAllowed('/admin/contracts/123', staff(['contracts.view'])), false);
   assert.equal(isAdminRouteAllowed('/admin/contracts/123', staff(['contracts.view', 'finance.contractFunding.view'])), true);
+  assert.equal(isAdminRouteAllowed('/admin/contracts/payment-result', staff(['finance.contractFunding.execute'])), true);
+  assert.equal(isAdminRouteAllowed('/admin/contracts/payment-result', staff(['finance.contractFunding.view'])), false);
+  assert.equal(isAdminRouteAllowed('/admin/contracts/payment-result', staff(['contracts.view', 'finance.contractFunding.view'])), false);
+  assert.equal(isAdminRouteAllowed('/admin/contracts/payment-result', superAdmin), true);
   assert.equal(isAdminRouteAllowed('/admin/payments', staff(['fees.manage'])), true);
   assert.equal(isAdminRouteAllowed('/admin/payments', staff(['fees.view'])), false);
   assert.equal(isAdminRouteAllowed('/admin/staff', staff(['users.view'])), false);

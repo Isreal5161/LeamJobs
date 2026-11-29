@@ -1,0 +1,238 @@
+.employer-contract-payment-result {
+  display: grid;
+  min-height: 55vh;
+  align-content: center;
+  padding: clamp(1rem, 3vw, 2rem) 0;
+}
+
+.employer-payment-result-panel {
+  display: grid;
+  justify-items: center;
+  gap: .85rem;
+  width: min(100%, 700px);
+  margin: 0 auto;
+  padding: clamp(1.2rem, 4vw, 2.2rem);
+  border: 1px solid #dbe3ee;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .07);
+  text-align: center;
+}
+
+.employer-payment-result-icon {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  place-items: center;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #3156a4;
+  font-size: 1.55rem;
+}
+
+.employer-payment-result-panel--successful .employer-payment-result-icon {
+  background: #e8f7ee;
+  color: #16803c;
+}
+
+.employer-payment-result-panel--pending .employer-payment-result-icon,
+.employer-payment-result-panel--processing .employer-payment-result-icon {
+  background: #fff7e6;
+  color: #9a6700;
+}
+
+.employer-payment-result-panel--failed .employer-payment-result-icon,
+.employer-payment-result-panel--cancelled .employer-payment-result-icon {
+  background: #fff1f2;
+  color: #b42318;
+}
+
+.employer-payment-result-panel h1,
+.employer-payment-result-panel p {
+  max-width: 58ch;
+  margin: 0;
+}
+
+.employer-payment-result-panel h1 {
+  color: #172033;
+  font-size: clamp(1.4rem, 4vw, 1.9rem);
+}
+
+.employer-payment-result-panel > p {
+  color: #64748b;
+  font-size: .92rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.employer-payment-result-eyebrow,
+.employer-payment-result-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: #475569;
+  font-size: .78rem;
+  font-weight: 700;
+}
+
+.employer-payment-result-eyebrow {
+  color: var(--brand-secondary, #322f6a);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.employer-payment-result-progress {
+  color: var(--brand-secondary, #322f6a);
+}
+
+.employer-payment-result-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  width: 100%;
+  margin: .25rem 0;
+  text-align: left;
+}
+
+.employer-payment-result-details > div {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  padding: .8rem .9rem;
+  border: 1px solid #e4eaf2;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.employer-payment-result-details dt {
+  color: #64748b;
+  font-size: .72rem;
+  font-weight: 650;
+}
+
+.employer-payment-result-details dd {
+  margin: 0;
+  color: #172033;
+  font-size: .86rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.employer-payment-status {
+  display: inline-flex;
+  width: fit-content;
+  padding: .28rem .58rem;
+  border-radius: 999px;
+  background: #edf2f7;
+  color: #475569;
+  font-size: .72rem;
+  font-weight: 750;
+}
+
+.employer-payment-status--successful {
+  background: #e8f7ee;
+  color: #16803c;
+}
+
+.employer-payment-status--pending,
+.employer-payment-status--processing {
+  background: #fff7e6;
+  color: #8a5b00;
+}
+
+.employer-payment-status--failed,
+.employer-payment-status--cancelled {
+  background: #fff1f2;
+  color: #b42318;
+}
+
+.employer-payment-status--refunded {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.employer-payment-result-panel .employer-payment-result-note,
+.employer-payment-result-panel .employer-payment-result-error {
+  width: 100%;
+  padding: .8rem .95rem;
+  border-radius: 9px;
+  font-size: .85rem;
+  text-align: left;
+}
+
+.employer-payment-result-panel .employer-payment-result-cancel-note {
+  width: 100%;
+  margin-top: -.25rem;
+  color: #64748b;
+  font-size: .72rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.employer-payment-result-note {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.employer-payment-result-panel .employer-payment-result-error {
+  border: 1px solid #fecaca;
+  background: #fff7f7;
+  color: #b42318;
+}
+
+.employer-payment-result-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  width: 100%;
+  margin-top: .2rem;
+}
+
+.employer-payment-result-actions .subscription-action-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  text-decoration: none;
+}
+
+.employer-payment-result-actions .employer-payment-cancel-button {
+  border: 1px solid #f1c48b;
+  background: #fff7ed;
+  color: #9a3412;
+  box-shadow: none;
+}
+
+.employer-payment-result-actions .employer-payment-cancel-button:hover:not(:disabled) {
+  background: #ffedd5;
+}
+
+.employer-payment-result-actions .subscription-action-button:focus-visible {
+  outline: 3px solid rgba(50, 47, 106, .28);
+  outline-offset: 2px;
+}
+
+.employer-payment-result-spin {
+  animation: employer-payment-result-spin 900ms linear infinite;
+}
+
+@keyframes employer-payment-result-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 560px) {
+  .employer-payment-result-details {
+    grid-template-columns: 1fr;
+  }
+
+  .employer-payment-result-actions {
+    display: grid;
+  }
+
+  .employer-payment-result-actions .subscription-action-button {
+    width: 100%;
+  }
+}

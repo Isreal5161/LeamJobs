@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   FaBriefcase,
   FaBuilding,
@@ -26,6 +26,7 @@ import { clearAdminDraft, readAdminDraft, writeAdminDraft } from '../../utils/ad
 import {
   createAdminJob,
   getAdminCompanies,
+  getAdminJob,
   getAdminJobs,
   removeAdminJob,
   type AdminCompany,
@@ -112,6 +113,8 @@ const isAdminJobCreationDraft = (value: unknown): value is AdminJobCreationDraft
 
 function AdminJobsPage() {
   const { token, user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedJobId = searchParams.get('jobId')?.trim() ?? '';
   const adminUserId = user?.id ?? '';
   const [initialDraftResult] = useState(() => readAdminDraft<AdminJobCreationDraft>(
     adminUserId,
@@ -192,8 +195,22 @@ function AdminJobsPage() {
       }
 
       const approvedJobs = result.data.data.jobs.filter((job) => job.status === 'APPROVED');
+      let requestedJob = approvedJobs.find((job) => job.id === requestedJobId);
+      if (requestedJobId && !requestedJob) {
+        const detailResult = await getAdminJob(requestedJobId, token);
+        if (!active) return;
+        if (detailResult.ok && detailResult.data.data.job.status === 'APPROVED') {
+          requestedJob = detailResult.data.data.job;
+          approvedJobs.unshift(requestedJob);
+        }
+      }
       setJobs(approvedJobs);
-      setSelectedJobId((current) => current || approvedJobs[0]?.id || '');
+      setSelectedJobId((current) => (
+        requestedJob?.id
+        ?? approvedJobs.find((job) => job.id === current)?.id
+        ?? approvedJobs[0]?.id
+        ?? ''
+      ));
       setIsLoading(false);
     };
 
@@ -202,7 +219,7 @@ function AdminJobsPage() {
     return () => {
       active = false;
     };
-  }, [reloadKey, token]);
+  }, [reloadKey, requestedJobId, token]);
 
   useEffect(() => {
     if (!token) {
@@ -648,7 +665,12 @@ function AdminJobsPage() {
                   className={`admin-review-item admin-review-job-card ${selectedJob?.id === job.id ? 'admin-review-item--active' : ''}`}
                   type="button"
                   key={job.id}
-                  onClick={() => setSelectedJobId(job.id)}
+                  onClick={() => {
+                    setSelectedJobId(job.id);
+                    const next = new URLSearchParams(searchParams);
+                    next.set('jobId', job.id);
+                    setSearchParams(next, { replace: true });
+                  }}
                 >
                   <span className="admin-job-company-mark" data-color="brand-logo--default">
                     {job.company?.name?.slice(0, 2).toUpperCase() || 'JD'}

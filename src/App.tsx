@@ -42,6 +42,7 @@ const EmployerCandidatesPage = lazy(() => import('./pages/employer/EmployerCandi
 const EmployerProfilePage = lazy(() => import('./pages/employer/EmployerProfilePage'));
 const EmployerVerificationPage = lazy(() => import('./pages/employer/EmployerVerificationPage'));
 const EmployerContractsPage = lazy(() => import('./pages/employer/EmployerContractsPage'));
+const EmployerContractPaymentResultPage = lazy(() => import('./pages/employer/EmployerContractPaymentResultPage'));
 const MessagesPage = lazy(() => import('./pages/messages/MessagesPage'));
 const AdminOverviewPage = lazy(() => import('./pages/admin/AdminOverviewPage'));
 const AdminModerationPage = lazy(() => import('./pages/admin/AdminModerationPage'));
@@ -217,6 +218,7 @@ function App() {
             <Route path="interviews" element={<InterviewsPage role="employer" />} />
             <Route path="interviews/:interviewId" element={<InterviewsPage role="employer" />} />
             <Route path="contracts" element={<EmployerContractsPage />} />
+            <Route path="contracts/payment-result" element={<EmployerContractPaymentResultPage context="EMPLOYER" />} />
             <Route path="contracts/:contractId" element={<ContractPage role="EMPLOYER" />} />
             <Route path="messages" element={<MessagesPage role="employer" />} />
             <Route path="profile" element={<EmployerProfilePage />} />
@@ -231,6 +233,7 @@ function App() {
             <Route path="jobs" element={<AdminJobsPage />} />
             <Route path="jobs/:jobId/applicants" element={<AdminApplicantsPage />} />
             <Route path="jobs/:jobId/applicants/:applicationId" element={<AdminApplicantDetailPage />} />
+            <Route path="contracts/payment-result" element={<EmployerContractPaymentResultPage context="ADMIN" />} />
             <Route path="contracts/:contractId" element={<ContractPage role="ADMIN" />} />
             <Route path="content" element={<AdminContentPage />} />
             <Route path="filters" element={<AdminFiltersPage />} />

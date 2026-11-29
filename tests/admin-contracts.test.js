@@ -106,6 +106,15 @@ test('Admin contract funding and completion controls require their specific gran
   assert.equal(canExecuteAdminContractOperation(superAdmin, 'finance.contractFunding.execute'), true);
 });
 
+test('admin freelance-job return links reopen the selected job details after refresh', async () => {
+  const page = await readFile(new URL('../src/pages/admin/AdminJobsPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /useSearchParams\(\)/);
+  assert.match(page, /searchParams\.get\('jobId'\)/);
+  assert.match(page, /getAdminJob\(requestedJobId, token\)/);
+  assert.match(page, /setSelectedJobId\(\(current\) => \([\s\S]*?requestedJob\?\.id/);
+  assert.match(page, /next\.set\('jobId', job\.id\)/);
+});
+
 test('Shared Admin contract detail gates financial and completion operations by permission', async () => {
   const page = await readFile(new URL('../src/pages/contracts/ContractPage.tsx', import.meta.url), 'utf8');
   assert.match(page, /role === 'ADMIN'\s*&& canExecuteAdminContractOperation\(adminPermissionState, 'finance\.contractFunding\.execute'\)/);

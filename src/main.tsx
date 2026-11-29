@@ -27,6 +27,7 @@ import './styles/messages.css';
 import './styles/admin.css';
 import './styles/payments.css';
 import './styles/subscriptions.css';
+import './styles/employer-contract-payment-result.css';
 import './styles/premium-overview.css';
 import './styles/saved-jobs.css';
 import './styles/job-alerts.css';

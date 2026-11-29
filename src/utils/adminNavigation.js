@@ -129,6 +129,9 @@ export const isAdminRouteAllowed = (pathname, permissionState) => {
       ADMIN_NAVIGATION_ITEMS.find((item) => item.to === '/admin/moderation'),
     );
   }
+  if (path === '/admin/contracts/payment-result') {
+    return hasAdminNavigationAccess(permissionState, { permissions: ['finance.contractFunding.execute'] });
+  }
   if (/^\/admin\/jobs\/[^/]+\/applicants(?:\/[^/]+)?$/.test(path)) {
     return hasAdminNavigationAccess(permissionState, { permissions: ['applications.view'] });
   }

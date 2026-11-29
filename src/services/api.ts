@@ -2909,6 +2909,27 @@ export type ContractPaymentResponse = {
   };
 };
 
+export type EmployerContractPaymentStatus = {
+  payment: ContractPayment & { providerReference: string };
+  fundingContext: 'EMPLOYER' | 'ADMIN';
+  contract: {
+    id: string;
+    jobId: string;
+    type: string;
+    status: string;
+    escrowStatus: string;
+  };
+  retryEligible: boolean;
+  cancelEligible: boolean;
+  providerConfirmationPending: boolean;
+  message: string;
+};
+
+export type EmployerContractPaymentStatusResponse = {
+  success: true;
+  data: EmployerContractPaymentStatus;
+};
+
 export function getEmployerContract(contractId: string, token: string) {
   return request<ContractResponse>({ method: 'GET', endpoint: `/employer/contracts/${encodeURIComponent(contractId)}`, token });
 }
@@ -2994,6 +3015,58 @@ export function initializeAdminContractPayment(contractId: string, token: string
 
 export function verifyEmployerContractPayment(contractId: string, payload: { providerReference?: string; transactionId: string }, token: string) {
   return request<{ success: true; data: { payment: ContractPayment; contract: ContractData } }>({ method: 'POST', endpoint: `/employer/contracts/${encodeURIComponent(contractId)}/payment/verify`, body: payload, token });
+}
+
+export function getEmployerContractPaymentStatus(
+  contractId: string,
+  payload: { providerReference: string; transactionId?: string },
+  token: string,
+) {
+  return request<EmployerContractPaymentStatusResponse>({
+    method: 'POST',
+    endpoint: `/employer/contracts/${encodeURIComponent(contractId)}/payment/status`,
+    body: payload,
+    token,
+  });
+}
+
+export function cancelEmployerContractPayment(
+  contractId: string,
+  payload: { providerReference: string; transactionId?: string },
+  token: string,
+) {
+  return request<EmployerContractPaymentStatusResponse>({
+    method: 'POST',
+    endpoint: `/employer/contracts/${encodeURIComponent(contractId)}/payment/cancel`,
+    body: payload,
+    token,
+  });
+}
+
+export function getAdminContractPaymentStatus(
+  contractId: string,
+  payload: { providerReference: string; transactionId?: string },
+  token: string,
+) {
+  return request<EmployerContractPaymentStatusResponse>({
+    method: 'POST',
+    endpoint: `/admin/contracts/${encodeURIComponent(contractId)}/payment/status`,
+    body: payload,
+    token,
+  });
+}
+
+export function cancelAdminContractPayment(
+  contractId: string,
+  payload: { providerReference: string; transactionId?: string },
+  token: string,
+) {
+  return request<EmployerContractPaymentStatusResponse>({
+    method: 'POST',
+    endpoint: `/admin/contracts/${encodeURIComponent(contractId)}/payment/cancel`,
+    body: payload,
+    token,
+  });
 }
 
 export function verifyAdminContractPayment(contractId: string, payload: { providerReference?: string; transactionId: string }, token: string) {
