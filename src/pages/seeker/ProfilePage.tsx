@@ -1904,7 +1904,10 @@ function ProfilePage({ mode }: ProfilePageProps) {
     if (!token || isSettingsSaving || isSaving) return;
 
     const fullName = profile.personalInfo.fullName.trim();
-    if (fullName.split(/\s+/).filter(Boolean).length < 2) {
+    const fullNameIsValid = fullName.split(/\s+/).filter(Boolean).length >= 2;
+    const phone = profile.personalInfo.phone.trim();
+    const phoneChanged = phone !== (loadedProfileSnapshot?.personalInfo.phone.trim() ?? '');
+    if (!fullNameIsValid && !phoneChanged) {
       showNotification({
         title: 'Name required',
         message: 'Enter your first and last name before saving your profile settings.',
@@ -1921,8 +1924,9 @@ function ProfilePage({ mode }: ProfilePageProps) {
       profile.skills.length === 0 ? 'at least one skill in My CV' : '',
     ].filter(Boolean);
     const availabilityChanged = profile.availability !== loadedProfileSnapshot?.availability;
+    const profileDetailsReady = incompleteFields.length === 0 && fullNameIsValid;
 
-    if (incompleteFields.length > 0 && !availabilityChanged) {
+    if (!profileDetailsReady && !availabilityChanged && !phoneChanged) {
       showNotification({
         title: 'Profile settings not saved',
         message: `Complete your ${incompleteFields.join(', ')} before saving these profile settings.`,
@@ -1933,8 +1937,9 @@ function ProfilePage({ mode }: ProfilePageProps) {
 
     setIsSettingsSaving(true);
     const result = await updateSeekerProfile({
+      ...(phoneChanged ? { phone: phone || null } : {}),
       ...(availabilityChanged ? { availability: profile.availability } : {}),
-      ...(incompleteFields.length === 0 ? {
+      ...(profileDetailsReady ? {
         fullName,
         country: onboardingLocation.country.trim(),
         state: onboardingLocation.state.trim(),
@@ -1958,15 +1963,28 @@ function ProfilePage({ mode }: ProfilePageProps) {
       return;
     }
 
-    if (incompleteFields.length > 0) {
+    if (!profileDetailsReady) {
       setLoadedProfileSnapshot((current) => current
         ? { ...current, availability: profile.availability }
         : current);
-      showNotification({
-        title: 'Availability updated',
-        message: `Availability is saved. Complete your ${incompleteFields.join(', ')} to update the full profile.`,
-        tone: 'success',
-      });
+      if (phoneChanged) {
+        setLoadedProfileSnapshot((current) => current
+          ? { ...current, personalInfo: { ...current.personalInfo, phone } }
+          : current);
+        showNotification({
+          title: availabilityChanged ? 'Profile settings saved' : 'Phone number saved',
+          message: availabilityChanged
+            ? 'Your account phone number and availability have been updated.'
+            : 'Your account phone number has been updated.',
+          tone: 'success',
+        });
+      } else {
+        showNotification({
+          title: 'Availability updated',
+          message: `Availability is saved. Complete your ${incompleteFields.join(', ')} to update the full profile.`,
+          tone: 'success',
+        });
+      }
       return;
     }
 
@@ -2638,12 +2656,27 @@ function ProfilePage({ mode }: ProfilePageProps) {
                 <div>
                   <span className="seeker-cv-summary__eyebrow">Account</span>
                   <h2 id="seeker-account-info-title">Account information</h2>
-                  <p>Email and phone are read from your account. This profile editor does not support changing them.</p>
+                  <p>Your email is read-only. Add or update your phone number here; it may be shared with employers when you apply.</p>
                 </div>
               </div>
               <dl className="seeker-settings-account-fields">
                 <div><dt>Email address</dt><dd>{profile.personalInfo.email || 'Not available'}</dd></div>
-                <div><dt>Phone number</dt><dd>{profile.personalInfo.phone || 'Not available'}</dd></div>
+                <div>
+                  <dt><label htmlFor="settings-phone-field">Phone number</label></dt>
+                  <dd>
+                    <input
+                      id="settings-phone-field"
+                      className="seeker-settings-phone-input"
+                      type="tel"
+                      autoComplete="tel"
+                      maxLength={40}
+                      value={profile.personalInfo.phone}
+                      onChange={(event) => updatePersonalInfo('phone', event.target.value)}
+                      aria-describedby="settings-phone-help"
+                    />
+                    <small id="settings-phone-help">Optional. Maximum 40 characters.</small>
+                  </dd>
+                </div>
               </dl>
             </section>
 

@@ -1406,6 +1406,7 @@ export type GetSeekerProfileResponse = {
 
 export type UpdateSeekerProfilePayload = {
   fullName?: string;
+  phone?: string | null;
   country?: string;
   state?: string;
   city?: string;
