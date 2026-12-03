@@ -188,7 +188,7 @@ test('500 and 503 responses do not refresh or clear authentication state', async
   }
 });
 
-test('429 responses respect Retry-After without refreshing or clearing authentication state', async () => {
+test('429 from /auth/me respects Retry-After without refreshing or clearing the valid session token', async () => {
   const token = makeToken('user-a', 'session-a');
   setActiveAuthToken(token);
   let refreshCalls = 0;
@@ -200,7 +200,7 @@ test('429 responses respect Retry-After without refreshing or clearing authentic
     return jsonResponse(429, { message: 'Too many requests.' }, { 'Retry-After': '120' });
   };
 
-  const result = await request({ method: 'GET', endpoint: '/seeker/profile', token });
+  const result = await request({ method: 'GET', endpoint: '/auth/me', token });
 
   assert.equal(result.ok, false);
   assert.equal(result.status, 429);
