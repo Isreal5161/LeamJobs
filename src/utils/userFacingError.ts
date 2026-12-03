@@ -94,6 +94,16 @@ export const normalizeApiError = ({ status = 0, message, code, details, context 
     code: code ?? 'UNAUTHORIZED',
     fieldErrors,
   };
+  if (status === 429) return {
+    message: 'Too many requests. Please wait a moment and try again.',
+    code: code ?? 'RATE_LIMITED',
+    fieldErrors,
+  };
+  if (status === 502 || status === 503) return {
+    message: 'LeamJobs is temporarily unavailable. Please try again shortly.',
+    code: code ?? 'SERVICE_UNAVAILABLE',
+    fieldErrors,
+  };
   if (code === 'STORAGE_OBJECT_MISSING') {
     return { message: 'The uploaded CV file is no longer available.', code, fieldErrors };
   }

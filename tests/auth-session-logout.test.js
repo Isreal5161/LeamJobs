@@ -14,7 +14,7 @@ test('frontend logout requests server revocation before clearing local authentic
   assert.match(api, /endpoint: '\/auth\/logout'/);
   assert.match(authContext, /const result = await logoutAuthSession\(token\)/);
   assert.match(authContext, /result\.status !== 401/);
-  assert.ok(authContext.indexOf('const result = await logoutAuthSession(token)') < authContext.indexOf('clearSession();', authContext.indexOf('const result = await logoutAuthSession(token)')));
+  assert.ok(authContext.indexOf('const result = await logoutAuthSession(token)') < authContext.indexOf('clearAuthSessionIfCurrent(token)', authContext.indexOf('const result = await logoutAuthSession(token)')));
   assert.match(navbar, /await logout\(\)/);
   assert.match(navbar, /role="alert"/);
   assert.match(topbar, /await onLogout\?\.\(\)/);

@@ -1,5 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { logoutAuthSession, request } from '../services/api';
+import {
+  getActiveAuthToken,
+  clearAuthSessionIfCurrent,
+  logoutAuthSession,
+  request,
+  isSameAuthSession,
+  synchronizeActiveAuthToken,
+  subscribeToAuthCoordination,
+  subscribeToAuthToken,
+  withAuthCoordinationLock,
+} from '../services/api';
 
 export type AuthRole = 'SEEKER' | 'EMPLOYER' | 'ADMIN';
 
@@ -23,7 +33,7 @@ type AuthContextValue = {
   authBootstrapError: string | null;
   retryAuthBootstrap: () => void;
   login: (email: string, password: string, requestedRole?: AuthRole) => Promise<AuthUser>;
-  setAuthenticatedSession: (token: string, user: AuthUser) => void;
+  setAuthenticatedSession: (token: string, user: AuthUser) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -49,25 +59,21 @@ const STORAGE_KEY = 'leamjobs_access_token';
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function readStoredToken() {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  return window.localStorage.getItem(STORAGE_KEY);
-}
-
 function writeStoredToken(token: string | null) {
   if (typeof window === 'undefined') {
     return;
   }
 
   if (token) {
-    window.localStorage.setItem(STORAGE_KEY, token);
+    if (window.localStorage.getItem(STORAGE_KEY) !== token) {
+      window.localStorage.setItem(STORAGE_KEY, token);
+    }
     return;
   }
 
-  window.localStorage.removeItem(STORAGE_KEY);
+  if (window.localStorage.getItem(STORAGE_KEY) !== null) {
+    window.localStorage.removeItem(STORAGE_KEY);
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -77,41 +83,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authBootstrapError, setAuthBootstrapError] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
 
-  const clearSession = useCallback(() => {
-    setUser(null);
-    setToken(null);
-    setAuthBootstrapError(null);
-    writeStoredToken(null);
-  }, []);
-
   const retryAuthBootstrap = useCallback(() => {
     setAuthBootstrapError(null);
     setIsLoading(true);
     setBootstrapAttempt((attempt) => attempt + 1);
   }, []);
 
-  const loadCurrentUser = useCallback(async (nextToken: string) => {
-    const result = await request<AuthUser>({
-      method: 'GET',
-      endpoint: '/auth/me',
-      token: nextToken,
-    });
-
-    if (!result.ok) {
-      clearSession();
-      return null;
-    }
-
-    setAuthBootstrapError(null);
-    setToken(nextToken);
-    setUser(result.data);
-    return result.data;
-  }, [clearSession]);
-
   const login = useCallback(async (email: string, password: string, requestedRole?: AuthRole) => {
     const result = await request<{ token: string; user: AuthUser }>({
       method: 'POST',
       endpoint: '/auth/login',
+      credentials: 'include',
       body: {
         email: email.trim(),
         password,
@@ -136,31 +118,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Authentication token was not returned by the server.');
     }
 
-    writeStoredToken(nextToken);
-
-    const currentUser = await loadCurrentUser(nextToken);
-
-    if (!currentUser) {
-      throw new Error('Your session could not be restored. Please sign in again.');
+    if (!result.data.user?.id || !result.data.user.role) {
+      throw new Error('The server returned an incomplete user profile.');
     }
 
-    return currentUser;
-  }, [loadCurrentUser]);
+    return withAuthCoordinationLock(async () => {
+      const activeToken = synchronizeActiveAuthToken();
+      if (!isSameAuthSession(nextToken, activeToken)) {
+        throw new Error('Your account changed while signing in. Please retry.');
+      }
+      setAuthBootstrapError(null);
+      setToken(activeToken);
+      setUser(result.data.user);
+      return result.data.user;
+    });
+  }, []);
 
-  const setAuthenticatedSession = useCallback((nextToken: string, nextUser: AuthUser) => {
+  const setAuthenticatedSession = useCallback(async (nextToken: string, nextUser: AuthUser) => {
     if (!nextToken) {
       throw new Error('Authentication token was not returned by the server.');
     }
 
-    writeStoredToken(nextToken);
-    setAuthBootstrapError(null);
-    setToken(nextToken);
-    setUser(nextUser);
+    await withAuthCoordinationLock(async () => {
+      const activeToken = synchronizeActiveAuthToken();
+      if (!isSameAuthSession(nextToken, activeToken)) {
+        throw new Error('Your account changed while signing in. Please retry.');
+      }
+      setAuthBootstrapError(null);
+      setToken(activeToken);
+      setUser(nextUser);
+    });
   }, []);
 
   const logout = useCallback(async () => {
     if (!token) {
-      clearSession();
+      const activeToken = synchronizeActiveAuthToken();
+      if (activeToken) {
+        setToken(activeToken);
+        return;
+      }
+      setUser(null);
+      setAuthBootstrapError(null);
       return;
     }
 
@@ -169,21 +167,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(`Could not securely log out. ${result.error.message || 'Please try again.'}`);
     }
 
-    clearSession();
-  }, [clearSession, token]);
+    await clearAuthSessionIfCurrent(token);
+    const activeToken = synchronizeActiveAuthToken();
+    if (activeToken && !isSameAuthSession(token, activeToken)) return;
+    setUser(null);
+    setToken(null);
+    setAuthBootstrapError(null);
+  }, [token]);
+
+  useEffect(() => subscribeToAuthToken((nextToken, sessionChanged) => {
+    setToken(nextToken);
+    writeStoredToken(nextToken);
+    if (!nextToken || sessionChanged) setUser(null);
+  }), []);
 
   useEffect(() => {
     let isMounted = true;
 
     const bootstrap = async () => {
-      const storedToken = readStoredToken();
+      const storedToken = synchronizeActiveAuthToken();
 
       if (!storedToken) {
-        if (isMounted) {
+        await withAuthCoordinationLock(async () => {
+          if (!isMounted) return;
+          const activeToken = synchronizeActiveAuthToken();
+          if (activeToken) {
+            setUser(null);
+            setToken(activeToken);
+            setIsLoading(true);
+            setBootstrapAttempt((attempt) => attempt + 1);
+            return;
+          }
           setToken(null);
           setUser(null);
           setIsLoading(false);
-        }
+        });
         return;
       }
 
@@ -197,17 +215,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (result.ok) {
-        setAuthBootstrapError(null);
-        setToken(storedToken);
-        setUser(result.data);
-      } else if (result.status === 0 || result.status >= 500) {
-        setAuthBootstrapError(result.error.message || 'Your session could not be checked. Check your connection and retry.');
-      } else {
-        clearSession();
-      }
+      await withAuthCoordinationLock(async () => {
+        if (!isMounted) return;
+        const activeToken = synchronizeActiveAuthToken();
+        if (!isSameAuthSession(storedToken, activeToken)) {
+          setUser(null);
+          setToken(activeToken);
+          setAuthBootstrapError(null);
+          if (activeToken) {
+            setIsLoading(true);
+            setBootstrapAttempt((attempt) => attempt + 1);
+          } else {
+            setIsLoading(false);
+          }
+          return;
+        }
 
-      setIsLoading(false);
+        if (result.ok) {
+          setAuthBootstrapError(null);
+          setToken(activeToken);
+          setUser(result.data);
+        } else if (result.status === 401) {
+          setUser(null);
+          setToken(null);
+          setAuthBootstrapError(null);
+        } else {
+          setAuthBootstrapError(result.error.message || 'Your session could not be checked. Check your connection and retry.');
+        }
+
+        setIsLoading(false);
+      });
     };
 
     void bootstrap();
@@ -215,7 +252,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [bootstrapAttempt, clearSession]);
+  }, [bootstrapAttempt]);
+
+  useEffect(() => {
+    const synchronizeSharedSession = () => {
+      const currentToken = getActiveAuthToken();
+      const sharedToken = synchronizeActiveAuthToken();
+      if (sharedToken === currentToken) return;
+      setUser(null);
+      setIsLoading(true);
+      setAuthBootstrapError(null);
+      setBootstrapAttempt((attempt) => attempt + 1);
+    };
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) synchronizeSharedSession();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') synchronizeSharedSession();
+    };
+
+    const unsubscribe = subscribeToAuthCoordination(synchronizeSharedSession);
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('pageshow', synchronizeSharedSession);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('pageshow', synchronizeSharedSession);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   const value = useMemo<AuthContextValue>(() => ({
     user,

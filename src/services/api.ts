@@ -1,9 +1,141 @@
 import type { CVData, CVTemplateId } from '../components/cv-templates/CVTemplateRenderer';
 import { errorContextForEndpoint, getPublicAccountRole, getUserFacingError, normalizeApiError, type UserFacingErrorContext } from '../utils/userFacingError';
 import { parseCurrentAdminPermissionsResponse, type CurrentAdminPermissions } from '../utils/adminNavigation.js';
+import { authCoordinator, type AuthCoordinationEvent } from './authCoordination';
 
-export const API_BASE_URL = 'https://leamjobs.com/api';
+export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'https://leamjobs.com/api').replace(/\/$/, '');
 export const PROFILE_IMAGE_UPDATED_EVENT = 'leamjobs-profile-image-updated';
+
+type AuthTokenListener = (token: string | null, sessionChanged: boolean) => void;
+type AuthRefreshResult = { token: string } | { failure: ApiFailure };
+
+let activeAccessToken: string | null = null;
+let activeSessionIdentity: string | null = null;
+const authTokenListeners = new Set<AuthTokenListener>();
+const AUTH_ACCESS_TOKEN_STORAGE_KEY = 'leamjobs_access_token';
+const refreshAttemptIds = new Map<string, string>();
+const refreshAttemptStorageKey = (sessionId: string) => `leamjobs_refresh_attempt_${sessionId}`;
+
+const createRefreshAttemptId = () => {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof cryptoApi?.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    bytes.forEach((_, index) => { bytes[index] = Math.floor(Math.random() * 256); });
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+const getRefreshAttemptId = (sessionId: string) => {
+  const storageKey = refreshAttemptStorageKey(sessionId);
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)) {
+        return stored;
+      }
+      const attemptId = createRefreshAttemptId();
+      window.localStorage.setItem(storageKey, attemptId);
+      refreshAttemptIds.set(sessionId, attemptId);
+      return attemptId;
+    } catch {
+      const existing = refreshAttemptIds.get(sessionId);
+      if (existing) return existing;
+    }
+  }
+  const attemptId = refreshAttemptIds.get(sessionId) ?? createRefreshAttemptId();
+  refreshAttemptIds.set(sessionId, attemptId);
+  return attemptId;
+};
+
+const clearRefreshAttemptId = (sessionId: string) => {
+  refreshAttemptIds.delete(sessionId);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(refreshAttemptStorageKey(sessionId));
+  } catch {
+    return;
+  }
+};
+
+const readSharedAccessToken = () => {
+  if (typeof window === 'undefined') return activeAccessToken;
+  return window.localStorage.getItem(AUTH_ACCESS_TOKEN_STORAGE_KEY);
+};
+
+const sessionIdentityForToken = (token: string | null) => {
+  if (!token) return null;
+  try {
+    const encodedPayload = token.split('.')[1];
+    if (!encodedPayload) return null;
+    const base64Payload = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
+    const paddedPayload = base64Payload.padEnd(Math.ceil(base64Payload.length / 4) * 4, '=');
+    const payload = JSON.parse(atob(paddedPayload)) as { sub?: unknown; sid?: unknown };
+    return typeof payload.sub === 'string' && typeof payload.sid === 'string'
+      ? `${payload.sub}:${payload.sid}`
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+export function setActiveAuthToken(token: string | null, options: { broadcast?: boolean } = {}) {
+  if (token === activeAccessToken) return;
+  const nextIdentity = sessionIdentityForToken(token);
+  const sessionChanged = nextIdentity !== activeSessionIdentity;
+  activeAccessToken = token;
+  activeSessionIdentity = nextIdentity;
+  authTokenListeners.forEach((listener) => listener(token, sessionChanged));
+  if (options.broadcast !== false) authCoordinator.advanceRevision();
+}
+
+export function subscribeToAuthToken(listener: AuthTokenListener) {
+  authTokenListeners.add(listener);
+  return () => {
+    authTokenListeners.delete(listener);
+  };
+}
+
+export function subscribeToAuthCoordination(listener: (event: AuthCoordinationEvent) => void) {
+  return authCoordinator.subscribe(listener);
+}
+
+export async function clearAuthSessionIfCurrent(token: string, lockAlreadyHeld = false) {
+  const clearUnderLock = async () => {
+    synchronizeActiveAuthToken();
+    const identity = sessionIdentityForToken(token);
+    if (!identity || identity !== activeSessionIdentity) return false;
+    if (typeof window !== 'undefined'
+      && window.localStorage.getItem(AUTH_ACCESS_TOKEN_STORAGE_KEY) !== null) {
+      window.localStorage.removeItem(AUTH_ACCESS_TOKEN_STORAGE_KEY);
+    }
+    setActiveAuthToken(null);
+    return true;
+  };
+
+  if (lockAlreadyHeld) return clearUnderLock();
+  return authCoordinator.withExclusiveLock(clearUnderLock);
+}
+
+export const synchronizeActiveAuthToken = () => {
+  const sharedToken = readSharedAccessToken();
+  if (sharedToken !== activeAccessToken) setActiveAuthToken(sharedToken, { broadcast: false });
+  return sharedToken;
+};
+
+export function getActiveAuthToken() {
+  return activeAccessToken;
+}
+
+export function isSameAuthSession(firstToken: string | null, secondToken: string | null) {
+  const firstIdentity = sessionIdentityForToken(firstToken);
+  return firstIdentity !== null && firstIdentity === sessionIdentityForToken(secondToken);
+}
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -56,6 +188,254 @@ export const parseRetryAfterHeader = (retryAfterHeader?: string | null): number 
 
   const remainingSeconds = Math.max(0, Math.round((parsedDate - Date.now()) / 1000));
   return remainingSeconds;
+};
+
+const normalizeResponseFailure = async (
+  response: Response,
+  endpoint: string,
+  errorContext?: UserFacingErrorContext,
+  parsedBody?: unknown,
+  fallbackMessage?: string,
+): Promise<ApiFailure> => {
+  const data = parsedBody === undefined ? await response.json().catch(() => undefined) : parsedBody;
+  const errorData = typeof data === 'object' && data !== null
+    ? data as { message?: string; errors?: unknown; error?: { message?: string; code?: string; details?: unknown } }
+    : undefined;
+  const retryAfterHeader = response.headers.get('Retry-After');
+  const retryAfterSeconds = parseRetryAfterHeader(retryAfterHeader);
+  const normalizedError = normalizeApiError({
+    status: response.status,
+    message: errorData?.message ?? errorData?.error?.message ?? fallbackMessage,
+    code: response.status === 429 ? 'RATE_LIMITED' : errorData?.error?.code,
+    details: errorData?.errors,
+    context: errorContext ?? errorContextForEndpoint(endpoint),
+  });
+  const safeDetails = normalizedError.fieldErrors
+    ? Object.entries(normalizedError.fieldErrors).map(([field, message]) => ({ field, message }))
+    : undefined;
+  const rateLimitMessage = response.status !== 429 || retryAfterSeconds === null
+    ? normalizedError.message
+    : retryAfterSeconds < 60
+      ? `Too many requests. Please try again in about ${Math.max(1, retryAfterSeconds)} second${retryAfterSeconds === 1 ? '' : 's'}.`
+      : `Too many requests. Please try again in about ${Math.ceil(retryAfterSeconds / 60)} minute${retryAfterSeconds >= 120 ? 's' : ''}.`;
+
+  return {
+    ok: false,
+    status: response.status,
+    error: {
+      ...normalizedError,
+      message: rateLimitMessage,
+      details: safeDetails,
+      retryAfterSeconds,
+      retryAfterHeader,
+    },
+  };
+};
+
+const authContextChangedFailure: ApiFailure = {
+  ok: false,
+  status: 0,
+  error: {
+    code: 'AUTH_CONTEXT_CHANGED',
+    message: 'Your account changed while this request was in progress. Please retry it.',
+  },
+};
+
+const refreshableEndpoint = (endpoint: string) => {
+  const path = endpoint.split('?')[0];
+  return ![
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/verify-email',
+    '/auth/verify-email/resend',
+    '/auth/google',
+    '/auth/admin-invitations/accept',
+  ].some((blockedPath) => path === blockedPath || path.startsWith(`${blockedPath}/`));
+};
+
+const sessionIssuingEndpoint = (endpoint: string) => {
+  const path = endpoint.split('?')[0];
+  return path === '/auth/login'
+    || path === '/auth/verify-email'
+    || path === '/auth/google/complete'
+    || path === '/auth/google/complete/verify-email';
+};
+
+const sessionMutatingEndpoint = (endpoint: string) => endpoint.split('?')[0] === '/auth/logout';
+
+const sessionIdForIdentity = (identity: string | null) => identity?.slice(identity.lastIndexOf(':') + 1) || null;
+
+const withAuthOperationLock = <T>(operation: () => Promise<T>) => authCoordinator.withExclusiveLock(operation);
+
+export function withAuthCoordinationLock<T>(operation: () => Promise<T>) {
+  return withAuthOperationLock(operation);
+}
+
+const isCurrentAuthResponse = (token: string, status: number) => {
+  synchronizeActiveAuthToken();
+  return isSameAuthSession(token, activeAccessToken)
+    || (status === 401 && activeAccessToken === null);
+};
+
+const performRefresh = async (
+  expectedIdentity: string | null,
+  expectedRevision: number,
+): Promise<AuthRefreshResult> => {
+  const sessionId = sessionIdForIdentity(expectedIdentity);
+  if (!sessionId) return { failure: authContextChangedFailure };
+  const rotationId = getRefreshAttemptId(sessionId);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/auth/refresh/${encodeURIComponent(sessionId)}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-Refresh-Request': '1',
+        'X-Refresh-Attempt': rotationId,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+  } catch (error) {
+    return {
+      failure: {
+        ok: false,
+        status: 0,
+        error: getUserFacingError(error, 'auth'),
+      },
+    };
+  }
+
+  if (!response.ok) {
+    const failure = await normalizeResponseFailure(response, '/auth/refresh', 'auth');
+    if (response.status === 401 || response.status === 409) clearRefreshAttemptId(sessionId);
+    return { failure };
+  }
+
+  const data = await response.json().catch(() => undefined) as { token?: unknown } | undefined;
+  if (typeof data?.token !== 'string' || !data.token) {
+    return {
+      failure: {
+        ok: false,
+        status: 502,
+        error: { code: 'INVALID_REFRESH_RESPONSE', message: 'Your session could not be refreshed. Please retry.' },
+      },
+    };
+  }
+
+  clearRefreshAttemptId(sessionId);
+  const nextIdentity = sessionIdentityForToken(data.token);
+  const sharedToken = synchronizeActiveAuthToken();
+  const currentIdentity = sessionIdentityForToken(sharedToken);
+  if (!nextIdentity || (expectedIdentity && nextIdentity !== expectedIdentity)) {
+    return { failure: authContextChangedFailure };
+  }
+  if (expectedIdentity && currentIdentity !== expectedIdentity) {
+    return { failure: authContextChangedFailure };
+  }
+
+  if (!authCoordinator.isCurrentRevision(expectedRevision)) {
+    if (sharedToken && currentIdentity === expectedIdentity) return { token: sharedToken };
+    return { failure: authContextChangedFailure };
+  }
+
+  if (typeof window !== 'undefined' && window.localStorage.getItem(AUTH_ACCESS_TOKEN_STORAGE_KEY) !== data.token) {
+    window.localStorage.setItem(AUTH_ACCESS_TOKEN_STORAGE_KEY, data.token);
+  }
+  setActiveAuthToken(data.token);
+  return { token: data.token };
+};
+
+const refreshAccessToken = async (
+  expectedIdentity: string | null,
+  failedToken: string,
+  lockAlreadyHeld = false,
+): Promise<AuthRefreshResult> => {
+  const refreshUnderLock = async (): Promise<AuthRefreshResult> => {
+    const sharedToken = synchronizeActiveAuthToken();
+    const sharedIdentity = sessionIdentityForToken(sharedToken);
+    if (expectedIdentity && sharedIdentity !== expectedIdentity) {
+      return { failure: authContextChangedFailure };
+    }
+
+    if (sharedToken && sharedToken !== failedToken && sharedIdentity === expectedIdentity) {
+      return { token: sharedToken };
+    }
+
+    return performRefresh(expectedIdentity, authCoordinator.getRevision());
+  };
+
+  if (lockAlreadyHeld) return refreshUnderLock();
+  return withAuthOperationLock(refreshUnderLock);
+};
+
+type AuthenticatedFetchResult = {
+  response?: Response;
+  failure?: ApiFailure;
+};
+
+const fetchWithSessionRefresh = async (
+  endpoint: string,
+  init: RequestInit,
+  token?: string,
+  authOperationLockHeld = false,
+): Promise<AuthenticatedFetchResult> => {
+  synchronizeActiveAuthToken();
+  const requestIdentity = sessionIdentityForToken(token ?? null);
+  if (token && (!requestIdentity || requestIdentity !== activeSessionIdentity)) {
+    return { failure: authContextChangedFailure };
+  }
+
+  const send = async (accessToken?: string) => {
+    const headers = new Headers(init.headers);
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    return fetch(`${API_BASE_URL}${endpoint}`, { ...init, headers });
+  };
+
+  try {
+    let response = await send(
+      token && requestIdentity && requestIdentity === activeSessionIdentity && activeAccessToken
+        ? activeAccessToken
+        : token,
+    );
+
+    if (response.status === 401 && token && requestIdentity && refreshableEndpoint(endpoint)) {
+      synchronizeActiveAuthToken();
+      const refreshResult = await refreshAccessToken(requestIdentity, token, authOperationLockHeld);
+      if ('token' in refreshResult) {
+        synchronizeActiveAuthToken();
+        if (activeSessionIdentity !== requestIdentity) {
+          return { failure: authContextChangedFailure };
+        }
+        response = await send(refreshResult.token);
+      } else if (refreshResult.failure.status !== 401) {
+        return { failure: refreshResult.failure };
+      }
+    }
+
+    synchronizeActiveAuthToken();
+    if (token && requestIdentity !== activeSessionIdentity) {
+      return { failure: authContextChangedFailure };
+    }
+
+    if (response.status === 401 && token && requestIdentity) {
+      await clearAuthSessionIfCurrent(token, authOperationLockHeld);
+    }
+
+    return { response };
+  } catch (error) {
+    return {
+      failure: {
+        ok: false,
+        status: 0,
+        error: getUserFacingError(error, errorContextForEndpoint(endpoint)),
+      },
+    };
+  }
 };
 
 export const getAiRateLimitCopy = (retryAfterSeconds?: number | null) => {
@@ -1131,65 +1511,107 @@ export async function request<T>({
     headers.set('Content-Type', 'application/json');
   }
 
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const executeRequest = async (
+    authOperationLockHeld = false,
+    sessionOperationRevision?: number,
+  ): Promise<ApiResponse<T>> => {
+    try {
+      const result = await fetchWithSessionRefresh(endpoint, {
+        method,
+        headers,
+        body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+        signal,
+        credentials,
+      }, token, authOperationLockHeld);
+      if (result.failure) return result.failure;
+      const response = result.response;
+      if (!response) {
+        return {
+          ok: false,
+          status: 0,
+          error: { code: 'NETWORK_ERROR', message: "We couldn't connect to LeamJobs. Please check your internet connection and try again." },
+        };
+      }
 
-  try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
-      signal,
-      credentials,
-    });
+      const data = await response.json().catch(() => undefined);
+      if (token && !isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
 
-    const data = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const failure = await normalizeResponseFailure(
+          response,
+          endpoint,
+          errorContext,
+          data,
+        );
+        const errorData = typeof data === 'object' && data !== null
+          ? data as { error?: { details?: unknown } }
+          : undefined;
+        return {
+          ...failure,
+          error: {
+            ...failure.error,
+            accountRole: getPublicAccountRole(errorData?.error?.details),
+          },
+        };
+      }
 
-    if (!response.ok) {
-      const errorData = typeof data === 'object' && data !== null
-        ? data as { message?: string; errors?: unknown; error?: { message?: string; code?: string; details?: unknown } }
-        : undefined;
-      const accountRole = getPublicAccountRole(errorData?.error?.details);
+      if (token && sessionMutatingEndpoint(endpoint)) {
+        const sessionId = sessionIdForIdentity(sessionIdentityForToken(token));
+        if (sessionId) clearRefreshAttemptId(sessionId);
+        if (response.ok) await clearAuthSessionIfCurrent(token, authOperationLockHeld);
+      }
 
-      const retryAfterHeader = response.headers.get('Retry-After');
-      const retryAfterSeconds = parseRetryAfterHeader(retryAfterHeader);
-      const normalizedError = normalizeApiError({
-        status: response.status,
-        message: errorData?.message ?? errorData?.error?.message,
-        code: response.status === 429 ? 'RATE_LIMITED' : errorData?.error?.code,
-        details: errorData?.errors,
-        context: errorContext ?? errorContextForEndpoint(endpoint),
-      });
-      const safeDetails = normalizedError.fieldErrors
-        ? Object.entries(normalizedError.fieldErrors).map(([field, message]) => ({ field, message }))
-        : undefined;
+      if (!token && sessionIssuingEndpoint(endpoint) && typeof data === 'object' && data !== null) {
+        const sessionResponse = data as { token?: unknown; user?: { id?: unknown } };
+        const issuedToken = typeof sessionResponse.token === 'string' ? sessionResponse.token : null;
+        const identity = sessionIdentityForToken(issuedToken);
+        if (issuedToken
+          && identity
+          && typeof sessionResponse.user?.id === 'string'
+          && identity.startsWith(`${sessionResponse.user.id}:`)) {
+          synchronizeActiveAuthToken();
+          if (sessionOperationRevision !== undefined
+            && !authCoordinator.isCurrentRevision(sessionOperationRevision)
+            && sessionIdentityForToken(activeAccessToken) !== identity) {
+            return authContextChangedFailure;
+          }
+          if (typeof window !== 'undefined'
+            && window.localStorage.getItem(AUTH_ACCESS_TOKEN_STORAGE_KEY) !== issuedToken) {
+            window.localStorage.setItem(AUTH_ACCESS_TOKEN_STORAGE_KEY, issuedToken);
+          }
+          setActiveAuthToken(issuedToken);
+        }
+      }
 
       return {
-        ok: false,
+        ok: true,
         status: response.status,
-        error: {
-          ...normalizedError,
-          accountRole,
-          details: safeDetails,
-          retryAfterSeconds,
-          retryAfterHeader,
-        },
+        data: data as T,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        error: { ...getUserFacingError(error, errorContext ?? errorContextForEndpoint(endpoint)) },
       };
     }
+  };
 
-    return {
-      ok: true,
-      status: response.status,
-      data: data as T,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      status: 0,
-      error: { ...getUserFacingError(error, errorContext ?? errorContextForEndpoint(endpoint)) },
-    };
+  if ((!token && sessionIssuingEndpoint(endpoint)) || sessionMutatingEndpoint(endpoint)) {
+    try {
+      return await withAuthOperationLock(async () => {
+        synchronizeActiveAuthToken();
+        return executeRequest(true, sessionIssuingEndpoint(endpoint) ? authCoordinator.getRevision() : undefined);
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        error: getUserFacingError(error, errorContext ?? errorContextForEndpoint(endpoint)),
+      };
+    }
   }
+  return executeRequest();
 }
 
 export function getSeekerJob(jobId: string, token: string) {
@@ -1245,13 +1667,19 @@ export function getEmployerProfile(token: string) {
 
 export async function getProtectedBlob(endpoint: string, token: string, fallbackMessage: string): Promise<ApiResponse<Blob>> {
   try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const fetchResult = await fetchWithSessionRefresh(endpoint, {
       method: 'GET',
       cache: 'no-store',
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, token);
+    if (fetchResult.failure) return fetchResult.failure;
+    const response = fetchResult.response;
+    if (!response) {
+      return { ok: false, status: 0, error: getUserFacingError(new Error('Failed to fetch'), errorContextForEndpoint(endpoint)) };
+    }
     if (!response.ok) {
       const data = await response.json().catch(() => undefined) as { message?: string; error?: { message?: string; code?: string }; errors?: unknown } | undefined;
+      if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
       const normalizedError = normalizeApiError({
         status: response.status,
         message: data?.message ?? data?.error?.message ?? fallbackMessage,
@@ -1264,7 +1692,9 @@ export async function getProtectedBlob(endpoint: string, token: string, fallback
         : undefined;
       return { ok: false, status: response.status, error: { ...normalizedError, details: safeDetails } };
     }
-    return { ok: true, status: response.status, data: await response.blob() };
+    const data = await response.blob();
+    if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
+    return { ok: true, status: response.status, data };
   } catch (error) {
     return { ok: false, status: 0, error: getUserFacingError(error, errorContextForEndpoint(endpoint)) };
   }
@@ -1601,6 +2031,7 @@ export function verifyEmailCode(email: string, code: string) {
     method: 'POST',
     endpoint: '/auth/verify-email',
     body: { email, code },
+    credentials: 'include',
   });
 }
 
@@ -1618,6 +2049,7 @@ export function logoutAuthSession(token: string) {
     method: 'POST',
     endpoint: '/auth/logout',
     token,
+    credentials: 'include',
   });
 }
 
@@ -2838,12 +3270,19 @@ export async function downloadContractWorkAttachment(
   token: string,
 ): Promise<ApiResponse<Blob>> {
   try {
-    const response = await fetch(`${API_BASE_URL}/${role.toLowerCase()}/contracts/${encodeURIComponent(contractId)}/activities/${encodeURIComponent(activityId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+    const endpoint = `/${role.toLowerCase()}/contracts/${encodeURIComponent(contractId)}/activities/${encodeURIComponent(activityId)}/attachments/${encodeURIComponent(attachmentId)}`;
+    const fetchResult = await fetchWithSessionRefresh(endpoint, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, token);
+    if (fetchResult.failure) return fetchResult.failure;
+    const response = fetchResult.response;
+    if (!response) {
+      return { ok: false, status: 0, error: getUserFacingError(new Error('Failed to fetch'), 'upload') };
+    }
     if (!response.ok) {
       const data = await response.json().catch(() => undefined) as { message?: string; error?: { message?: string; code?: string }; errors?: unknown } | undefined;
+      if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
       const normalizedError = normalizeApiError({
         status: response.status,
         message: data?.message ?? data?.error?.message ?? 'The attachment could not be loaded.',
@@ -2856,7 +3295,9 @@ export async function downloadContractWorkAttachment(
         : undefined;
       return { ok: false, status: response.status, error: { ...normalizedError, details: safeDetails } };
     }
-    return { ok: true, status: response.status, data: await response.blob() };
+    const data = await response.blob();
+    if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
+    return { ok: true, status: response.status, data };
   } catch (error) {
     return { ok: false, status: 0, error: getUserFacingError(error, 'upload') };
   }
@@ -3103,12 +3544,19 @@ export function createEmployerApplicationConversation(jobId: string, application
 
 export async function getEmployerApplicationResume(jobId: string, applicationId: string, token: string): Promise<ApiResponse<Blob>> {
   try {
-    const response = await fetch(`${API_BASE_URL}/employer/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicationId)}/resume`, {
+    const endpoint = `/employer/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicationId)}/resume`;
+    const fetchResult = await fetchWithSessionRefresh(endpoint, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, token);
+    if (fetchResult.failure) return fetchResult.failure;
+    const response = fetchResult.response;
+    if (!response) {
+      return { ok: false, status: 0, error: getUserFacingError(new Error('Failed to fetch'), 'upload') };
+    }
     if (!response.ok) {
       const data = await response.json().catch(() => undefined) as { message?: string; error?: { message?: string; code?: string }; errors?: unknown } | undefined;
+      if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
       const normalizedError = normalizeApiError({
         status: response.status,
         message: data?.message ?? data?.error?.message ?? 'CV could not be loaded.',
@@ -3121,7 +3569,9 @@ export async function getEmployerApplicationResume(jobId: string, applicationId:
         : undefined;
       return { ok: false, status: response.status, error: { ...normalizedError, details: safeDetails } };
     }
-    return { ok: true, status: response.status, data: await response.blob() };
+    const data = await response.blob();
+    if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
+    return { ok: true, status: response.status, data };
   } catch (error) {
     return { ok: false, status: 0, error: getUserFacingError(error, 'upload') };
   }
@@ -3129,12 +3579,19 @@ export async function getEmployerApplicationResume(jobId: string, applicationId:
 
 export async function getAdminJobApplicationResume(jobId: string, applicationId: string, token: string): Promise<ApiResponse<Blob>> {
   try {
-    const response = await fetch(`${API_BASE_URL}/admin/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicationId)}/resume`, {
+    const endpoint = `/admin/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicationId)}/resume`;
+    const fetchResult = await fetchWithSessionRefresh(endpoint, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, token);
+    if (fetchResult.failure) return fetchResult.failure;
+    const response = fetchResult.response;
+    if (!response) {
+      return { ok: false, status: 0, error: getUserFacingError(new Error('Failed to fetch'), 'upload') };
+    }
     if (!response.ok) {
       const data = await response.json().catch(() => undefined) as { message?: string; error?: { message?: string; code?: string }; errors?: unknown } | undefined;
+      if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
       const normalizedError = normalizeApiError({
         status: response.status,
         message: data?.message ?? data?.error?.message ?? 'CV could not be loaded.',
@@ -3147,7 +3604,9 @@ export async function getAdminJobApplicationResume(jobId: string, applicationId:
         : undefined;
       return { ok: false, status: response.status, error: { ...normalizedError, details: safeDetails } };
     }
-    return { ok: true, status: response.status, data: await response.blob() };
+    const data = await response.blob();
+    if (!isCurrentAuthResponse(token, response.status)) return authContextChangedFailure;
+    return { ok: true, status: response.status, data };
   } catch (error) {
     return { ok: false, status: 0, error: getUserFacingError(error, 'upload') };
   }

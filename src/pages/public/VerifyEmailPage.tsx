@@ -155,7 +155,7 @@ function VerifyEmailPage({ role = 'seeker' }: VerifyEmailPageProps) {
       }
 
       const user = completion.data.user;
-      setAuthenticatedSession(completion.data.token, {
+      await setAuthenticatedSession(completion.data.token, {
         id: user.id,
         email: user.email,
         firstName: user.firstName,
@@ -243,7 +243,7 @@ function VerifyEmailPage({ role = 'seeker' }: VerifyEmailPageProps) {
         const result = await verifyEmailCode(email, code);
 
         if (result.ok) {
-          setAuthenticatedSession(result.data.token, result.data.user);
+          await setAuthenticatedSession(result.data.token, result.data.user);
           navigate(result.data.user.role === 'EMPLOYER' ? '/employer/jobs' : '/seeker/dashboard', { replace: true });
           return;
         }
@@ -264,7 +264,7 @@ function VerifyEmailPage({ role = 'seeker' }: VerifyEmailPageProps) {
           return;
         }
         const user = verification.data.user;
-        setAuthenticatedSession(verification.data.token, user);
+        await setAuthenticatedSession(verification.data.token, user);
         navigate(user.role === 'EMPLOYER' ? '/employer/jobs' : '/seeker/dashboard', { replace: true });
         return;
       }
