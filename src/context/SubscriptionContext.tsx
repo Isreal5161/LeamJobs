@@ -53,6 +53,37 @@ export type SubscriptionPlan = {
   featureConfig?: Record<string, unknown>;
 };
 
+export type SubscriptionUpgradePlan = 'PROFESSIONAL' | 'PREMIUM';
+
+const subscriptionPlanRank: Record<string, number> = {
+  BASIC: 0,
+  FREE: 0,
+  PROFESSIONAL: 1,
+  PREMIUM: 2,
+};
+
+export const getRequiredPlanForEntitlement = (
+  entitlementKey: string,
+  availablePlans: SubscriptionPlan[],
+): SubscriptionUpgradePlan | null => {
+  const key = entitlementKey.trim().toUpperCase();
+  const eligiblePlans = availablePlans
+    .filter((plan) => {
+      if (key === 'PROFILE_STRENGTH') {
+        return plan.featureConfig?.profileStrengthLevel === 'ADVANCED';
+      }
+      return plan.entitlements?.some((entitlement) => entitlement.toUpperCase() === key) ?? false;
+    })
+    .sort((left, right) => (
+      (subscriptionPlanRank[String(left.key ?? left.name).trim().toUpperCase()] ?? Number.MAX_SAFE_INTEGER)
+      - (subscriptionPlanRank[String(right.key ?? right.name).trim().toUpperCase()] ?? Number.MAX_SAFE_INTEGER)
+    ));
+  const requiredPlan = eligiblePlans.find((plan) => (
+    ['PROFESSIONAL', 'PREMIUM'].includes(String(plan.key ?? plan.name).trim().toUpperCase())
+  ));
+  return requiredPlan ? String(requiredPlan.key ?? requiredPlan.name).trim().toUpperCase() as SubscriptionUpgradePlan : null;
+};
+
 export type SeekerSubscription = {
   seekerId: string;
   seekerName: string;

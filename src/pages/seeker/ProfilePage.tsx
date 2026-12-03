@@ -22,8 +22,14 @@ import {
 } from 'react-icons/fa';
 import CVTemplateSelector, { TEMPLATES } from '../../components/cv-templates/CVTemplateSelector';
 import CVTemplateRenderer, { sampleCVData, type CVData, type CVTemplateId } from '../../components/cv-templates/CVTemplateRenderer';
+import { SubscriptionUpgradeDialog } from '../../components/subscriptions/SubscriptionUpgradeDialog';
 import { useAuth } from '../../context/AuthContext';
-import { getAccountTypeLabel, useSubscriptions } from '../../context/SubscriptionContext';
+import {
+  getAccountTypeLabel,
+  getRequiredPlanForEntitlement,
+  useSubscriptions,
+  type SubscriptionUpgradePlan,
+} from '../../context/SubscriptionContext';
 import { startSeekerFreeTrial } from '../../services/api';
 import {
   getSeekerProfile,
@@ -113,6 +119,8 @@ type ProfileState = {
     summary: string;
   };
   availability: SeekerAvailability;
+  availabilityIntroStartedAt: string | null;
+  availabilityIntroExpiresAt: string | null;
   experience: ExperienceItem[];
   education: EducationItem[];
   skills: string[];
@@ -323,6 +331,8 @@ const createEmptyProfileState = (): ProfileState => ({
     summary: '',
   },
   availability: 'NOT_AVAILABLE',
+  availabilityIntroStartedAt: null,
+  availabilityIntroExpiresAt: null,
   experience: [],
   education: [],
   skills: [],
@@ -429,6 +439,7 @@ function ProfilePage({ mode }: ProfilePageProps) {
   const [aiManualOnlyModal, setAiManualOnlyModal] = useState<{ targetId: string; fieldLabel: string } | null>(null);
   const [profileStrength, setProfileStrength] = useState<{ score: number; dimensions: { label: string; score: number; complete: boolean }[]; strengths: string[]; recommendations: string[] } | null>(null);
   const [profileStrengthError, setProfileStrengthError] = useState('');
+  const [upgradeFeature, setUpgradeFeature] = useState<{ entitlementKey: string; featureName: string; requiredPlan?: SubscriptionUpgradePlan } | null>(null);
   const {
     plans,
     subscriptions,
@@ -454,6 +465,21 @@ function ProfilePage({ mode }: ProfilePageProps) {
   const subscriptionPrice = formatSubscriptionPrice(currentPlan.price, currentPlan.currency);
   const subscriptionStatus = currentSubscription?.status ?? (trial ? 'Trial active' : 'No active subscription');
   const trialEndDate = formatSubscriptionDate(trial?.endAt);
+  const currentPlanKey = String(currentPlan?.key ?? 'BASIC').toUpperCase();
+  const subscriptionStateResolved = !isSubscriptionLoading && !subscriptionError;
+  const hasPaidAvailabilityAccess = ['PROFESSIONAL', 'PREMIUM'].includes(currentPlanKey);
+  const availabilityExpiryTime = profile.availabilityIntroExpiresAt
+    ? new Date(profile.availabilityIntroExpiresAt).getTime()
+    : null;
+  const availabilityDaysRemaining = availabilityExpiryTime && Number.isFinite(availabilityExpiryTime)
+    ? Math.max(0, Math.ceil((availabilityExpiryTime - Date.now()) / (24 * 60 * 60 * 1000)))
+    : null;
+  const availabilityAllowanceExpired = availabilityExpiryTime !== null
+    && Number.isFinite(availabilityExpiryTime)
+    && availabilityExpiryTime <= Date.now();
+  const availabilityControlsLocked = subscriptionStateResolved
+    && !hasPaidAvailabilityAccess
+    && availabilityAllowanceExpired;
   const canonicalEntitlements = Array.isArray(currentPlan?.entitlements) && currentPlan.entitlements.length > 0
     ? currentPlan.entitlements
     : Array.isArray(subscription.aiEntitlements)
@@ -463,6 +489,12 @@ function ProfilePage({ mode }: ProfilePageProps) {
   const canUseProfileAssistant = canonicalEntitlements.includes('AI_CV_REVIEW');
   const canUseCvOptimizer = canonicalEntitlements.includes('AI_CV_IMPROVEMENT');
   const canUseProfileStrength = currentPlan?.key?.toUpperCase() === 'PREMIUM' && canonicalEntitlements.includes('PROFILE_STRENGTH');
+  const openUpgradePrompt = (entitlementKey: string, featureName: string, requiredPlan?: SubscriptionUpgradePlan) => {
+    const resolvedPlan = requiredPlan ?? getRequiredPlanForEntitlement(entitlementKey, plans);
+    if (resolvedPlan) setUpgradeFeature({ entitlementKey, featureName, requiredPlan: resolvedPlan });
+  };
+  const upgradeRequiredPlan = upgradeFeature?.requiredPlan
+    ?? (upgradeFeature ? getRequiredPlanForEntitlement(upgradeFeature.entitlementKey, plans) : null);
   const templateSelectionChanged = selectedTemplate !== savedTemplate;
   const selectedTemplateIsAdvanced = TEMPLATES.find((template) => template.style === selectedTemplate)?.advanced ?? false;
   const renderedTemplate: CVTemplateId = selectedTemplateIsAdvanced && !canUseAdvancedCv ? 'modern' : selectedTemplate;
@@ -540,7 +572,12 @@ function ProfilePage({ mode }: ProfilePageProps) {
     setIsAiLoading(false);
     if (handleAiRateLimitResult(result)) return;
     if (result.ok) setAiSuggestions(result.data.data.suggestions);
-    else setAiError(result.error.message || 'AI assistance is unavailable.');
+    else {
+      if (result.status === 403 && result.error.message.toLowerCase().includes('entitlement')) {
+        openUpgradePrompt('AI_CV_REVIEW', 'AI-powered profile review');
+      }
+      setAiError(result.error.message || 'AI assistance is unavailable.');
+    }
   };
 
   const runCvOptimizer = async () => {
@@ -551,7 +588,12 @@ function ProfilePage({ mode }: ProfilePageProps) {
     setIsAiLoading(false);
     if (handleAiRateLimitResult(result)) return;
     if (result.ok) setAiCvSuggestions(result.data.data.suggestions);
-    else setAiError(result.error.message || 'AI assistance is unavailable.');
+    else {
+      if (result.status === 403 && result.error.message.toLowerCase().includes('entitlement')) {
+        openUpgradePrompt('AI_CV_IMPROVEMENT', 'AI CV improvement');
+      }
+      setAiError(result.error.message || 'AI assistance is unavailable.');
+    }
   };
 
   useEffect(() => {
@@ -560,7 +602,10 @@ function ProfilePage({ mode }: ProfilePageProps) {
     void getAdvancedProfileStrength(token).then((result) => {
       if (!isMounted) return;
       if (result.ok) setProfileStrength(result.data.data);
-      else setProfileStrengthError(result.error.message || 'Advanced profile strength is unavailable.');
+      else {
+        if (result.status === 403) openUpgradePrompt('PROFILE_STRENGTH', 'Advanced profile strength');
+        setProfileStrengthError(result.error.message || 'Advanced profile strength is unavailable.');
+      }
     });
     return () => { isMounted = false; };
   }, [token, canUseProfileStrength]);
@@ -620,6 +665,8 @@ function ProfilePage({ mode }: ProfilePageProps) {
           summary: apiProfile.bio ?? '',
         },
         availability: apiProfile.availability ?? 'NOT_AVAILABLE',
+        availabilityIntroStartedAt: apiProfile.availabilityIntroStartedAt ?? null,
+        availabilityIntroExpiresAt: apiProfile.availabilityIntroExpiresAt ?? null,
         experience: apiProfile.experience ?? [],
         education: apiProfile.education ?? [],
         skills,
@@ -1836,10 +1883,11 @@ function ProfilePage({ mode }: ProfilePageProps) {
     ].filter(Boolean);
     const profileFieldsAreReady = incompleteProfileFields.length === 0;
     const availabilityChanged = profile.availability !== loadedProfileSnapshot?.availability;
+    let savedProfile = profile;
 
     if (profileFieldsAreReady || availabilityChanged) {
       const profileResult = await updateSeekerProfile({
-        availability: profile.availability,
+        ...(availabilityChanged ? { availability: profile.availability } : {}),
         ...(profileFieldsAreReady ? {
           fullName: profile.personalInfo.fullName.trim(),
           country: onboardingLocation.country.trim(),
@@ -1852,6 +1900,17 @@ function ProfilePage({ mode }: ProfilePageProps) {
 
       if (!profileResult.ok) {
         setIsSaving(false);
+        if (profileResult.status === 403 && profileResult.error.code?.startsWith('BASIC_AVAILABILITY_')) {
+          const currentProfile = { ...profile, availability: 'NOT_AVAILABLE' as const };
+          setProfile(currentProfile);
+          setLoadedProfileSnapshot((current) => current ? { ...current, availability: 'NOT_AVAILABLE' } : current);
+          showNotification({
+            title: 'Availability updated',
+            message: profileResult.error.message,
+            tone: 'info',
+          });
+          return false;
+        }
         const issues = profileResult.status === 400 ? formatProfileValidationIssues(profileResult.error.details) : [];
         if (issues.length > 0) {
           setValidationIssues(issues);
@@ -1869,12 +1928,19 @@ function ProfilePage({ mode }: ProfilePageProps) {
         showNotification({ title: issues.length > 0 ? 'Please fix the following before saving' : 'Partial save', message, tone: 'error' });
         return false;
       }
+      savedProfile = {
+        ...profile,
+        availability: profileResult.data.data.availability,
+        availabilityIntroStartedAt: profileResult.data.data.availabilityIntroStartedAt,
+        availabilityIntroExpiresAt: profileResult.data.data.availabilityIntroExpiresAt,
+      };
+      setProfile(savedProfile);
     }
 
     if (!profileFieldsAreReady) {
       setIsSaving(false);
       if (availabilityChanged) {
-        setLoadedProfileSnapshot((current) => current ? { ...current, availability: profile.availability } : current);
+        setLoadedProfileSnapshot(savedProfile);
         showNotification({
           title: 'Availability updated',
           message: 'Your availability has been saved. Complete your profile details to update your full profile.',
@@ -1896,7 +1962,7 @@ function ProfilePage({ mode }: ProfilePageProps) {
       message: 'Your profile and CV template changes have been saved.',
       tone: 'success',
     });
-    setLoadedProfileSnapshot(profile);
+    setLoadedProfileSnapshot(savedProfile);
     return true;
   };
 
@@ -1953,6 +2019,16 @@ function ProfilePage({ mode }: ProfilePageProps) {
     if (!result.ok) {
       const issues = result.status === 400 ? formatProfileValidationIssues(result.error.details) : [];
       if (issues.length > 0) setValidationIssues(issues);
+      if (result.status === 403 && result.error.code?.startsWith('BASIC_AVAILABILITY_')) {
+        setProfile((current) => ({ ...current, availability: 'NOT_AVAILABLE' }));
+        setLoadedProfileSnapshot((current) => current ? { ...current, availability: 'NOT_AVAILABLE' } : current);
+        showNotification({
+          title: 'Availability updated',
+          message: result.error.message,
+          tone: 'info',
+        });
+        return;
+      }
       showNotification({
         title: issues.length > 0 ? 'Please fix the following before saving' : 'Save failed',
         message: issues.length > 0
@@ -1963,14 +2039,25 @@ function ProfilePage({ mode }: ProfilePageProps) {
       return;
     }
 
+    const savedProfile: ProfileState = {
+      ...profile,
+      availability: result.data.data.availability,
+      availabilityIntroStartedAt: result.data.data.availabilityIntroStartedAt,
+      availabilityIntroExpiresAt: result.data.data.availabilityIntroExpiresAt,
+    };
+    setProfile(savedProfile);
+
     if (!profileDetailsReady) {
       setLoadedProfileSnapshot((current) => current
-        ? { ...current, availability: profile.availability }
+        ? {
+          ...current,
+          availability: savedProfile.availability,
+          availabilityIntroStartedAt: savedProfile.availabilityIntroStartedAt,
+          availabilityIntroExpiresAt: savedProfile.availabilityIntroExpiresAt,
+          ...(phoneChanged ? { personalInfo: { ...current.personalInfo, phone } } : {}),
+        }
         : current);
       if (phoneChanged) {
-        setLoadedProfileSnapshot((current) => current
-          ? { ...current, personalInfo: { ...current.personalInfo, phone } }
-          : current);
         showNotification({
           title: availabilityChanged ? 'Profile settings saved' : 'Phone number saved',
           message: availabilityChanged
@@ -1988,7 +2075,7 @@ function ProfilePage({ mode }: ProfilePageProps) {
       return;
     }
 
-    setLoadedProfileSnapshot(profile);
+    setLoadedProfileSnapshot(savedProfile);
     showNotification({
       title: 'Profile settings saved',
       message: 'Your personal and professional profile settings have been updated.',
@@ -2644,9 +2731,26 @@ function ProfilePage({ mode }: ProfilePageProps) {
                 </label>
                 <fieldset className="seeker-availability-control">
                   <legend>Availability</legend>
-                  <label><input type="radio" name="seeker-availability" value="AVAILABLE_NOW" checked={profile.availability === 'AVAILABLE_NOW'} onChange={() => setProfile((current) => ({ ...current, availability: 'AVAILABLE_NOW' }))} /><span>Available now</span></label>
-                  <label><input type="radio" name="seeker-availability" value="AVAILABLE_SOON" checked={profile.availability === 'AVAILABLE_SOON'} onChange={() => setProfile((current) => ({ ...current, availability: 'AVAILABLE_SOON' }))} /><span>Available soon</span></label>
+                  <label className={availabilityControlsLocked ? 'seeker-availability-choice--locked' : ''}><input type="radio" name="seeker-availability" value="AVAILABLE_NOW" checked={profile.availability === 'AVAILABLE_NOW'} disabled={availabilityControlsLocked} onChange={() => setProfile((current) => ({ ...current, availability: 'AVAILABLE_NOW' }))} /><span>Available now</span></label>
+                  <label className={availabilityControlsLocked ? 'seeker-availability-choice--locked' : ''}><input type="radio" name="seeker-availability" value="AVAILABLE_SOON" checked={profile.availability === 'AVAILABLE_SOON'} disabled={availabilityControlsLocked} onChange={() => setProfile((current) => ({ ...current, availability: 'AVAILABLE_SOON' }))} /><span>Available soon</span></label>
                   <label><input type="radio" name="seeker-availability" value="NOT_AVAILABLE" checked={profile.availability === 'NOT_AVAILABLE'} onChange={() => setProfile((current) => ({ ...current, availability: 'NOT_AVAILABLE' }))} /><span>Not currently available</span></label>
+                  {subscriptionStateResolved && !hasPaidAvailabilityAccess ? (
+                    <div className="seeker-availability-control__notice" role="status">
+                      {!profile.availabilityIntroStartedAt ? (
+                        <p>Your Basic plan includes one 10-day availability introduction. The countdown begins the first time you activate availability.</p>
+                      ) : availabilityAllowanceExpired ? (
+                        <>
+                          <p>Your 10-day Basic availability allowance has ended. Upgrade to Professional or Premium to use availability again.</p>
+                          <button type="button" onClick={() => openUpgradePrompt('SEEKER_AVAILABILITY', 'Availability controls', 'PROFESSIONAL')}>View upgrade options</button>
+                        </>
+                      ) : (
+                        <p>
+                          {availabilityDaysRemaining} {availabilityDaysRemaining === 1 ? 'day' : 'days'} remain in your one-time Basic availability introduction
+                          {profile.availabilityIntroExpiresAt ? ` (ends ${formatSubscriptionDate(profile.availabilityIntroExpiresAt)}).` : '.'}
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
                 </fieldset>
               </form>
             </section>
@@ -2958,7 +3062,7 @@ function ProfilePage({ mode }: ProfilePageProps) {
                         <h3 id="advanced-cv-designs-title">Advanced CV designs</h3>
                         <p>Premium presentation options for a more tailored CV.</p>
                       </div>
-                      {!canUseAdvancedCv ? <div className="seeker-cv-advanced-templates__actions"><span className="seeker-cv-advanced-templates__locked">Requires Advanced CV</span><button type="button" onClick={() => navigate('/seeker/subscription')}>View plans</button></div> : null}
+                      {!canUseAdvancedCv ? <div className="seeker-cv-advanced-templates__actions"><span className="seeker-cv-advanced-templates__locked">Professional plan feature</span><button type="button" onClick={() => openUpgradePrompt('AI_CV_IMPROVEMENT', 'Advanced CV templates')}>Unlock with Professional</button></div> : null}
                     </div>
                     <div className="seeker-cv-template-choices seeker-cv-template-choices--advanced">
                       {TEMPLATES.filter((template) => template.advanced).map((template) => (
@@ -3011,18 +3115,23 @@ function ProfilePage({ mode }: ProfilePageProps) {
               <div className="seeker-ai-panel__heading"><div><span className="seeker-cv-summary__eyebrow">Advanced profile</span><h2 id="profile-strength-title">Profile strength</h2><p>Measured from the information currently in your profile.</p></div>{profileStrength ? <strong className="seeker-profile-strength__score">{profileStrength.score}%</strong> : null}</div>
               {profileStrengthError ? <p role="alert" className="seeker-ai-panel__error">{profileStrengthError}</p> : null}
               {profileStrength ? <><div className="seeker-profile-strength__grid">{profileStrength.dimensions.map((dimension) => <div key={dimension.label}><span>{dimension.label}</span><strong>{dimension.complete ? 'Complete' : 'Needs attention'}</strong></div>)}</div>{profileStrength.recommendations.length ? <ul className="seeker-profile-strength__recommendations">{profileStrength.recommendations.slice(0, 4).map((recommendation) => <li key={recommendation}>{recommendation}</li>)}</ul> : <p className="seeker-profile-strength__complete">Your profile covers all measured dimensions.</p>}</> : <p role="status">Calculating your profile strength...</p>}
-            </section> : null}
+            </section> : subscriptionStateResolved ? (
+              <section className="seeker-card seeker-profile-strength seeker-profile-strength--locked" aria-labelledby="profile-strength-title">
+                <div className="seeker-ai-panel__heading"><div><span className="seeker-cv-summary__eyebrow">Premium feature</span><h2 id="profile-strength-title">Advanced profile strength</h2><p>Get a detailed breakdown of your profile completeness and actionable improvements.</p></div></div>
+                <button type="button" onClick={() => openUpgradePrompt('PROFILE_STRENGTH', 'Advanced profile strength')}>Unlock with Premium</button>
+              </section>
+            ) : null}
 
             <section className="seeker-card seeker-ai-panel" aria-labelledby="ai-profile-tools-title">
               <div className="seeker-ai-panel__heading">
-                <div><span className="seeker-cv-summary__eyebrow">Premium AI</span><h2 id="ai-profile-tools-title">Profile and CV guidance</h2><p>Review suggestions before changing your profile or CV.</p></div>
-                {(!canUseProfileAssistant && !canUseCvOptimizer) ? <span className="seeker-cv-advanced-templates__locked">Premium feature</span> : null}
+                <div><span className="seeker-cv-summary__eyebrow">Professional AI</span><h2 id="ai-profile-tools-title">Profile and CV guidance</h2><p>Review suggestions before changing your profile or CV.</p></div>
+                {(!canUseProfileAssistant && !canUseCvOptimizer) ? <span className="seeker-cv-advanced-templates__locked">Professional plan feature</span> : null}
               </div>
               <label className="seeker-ai-panel__request"><span>What would you like help with?</span><textarea value={aiRequest} onChange={(event) => setAiRequest(event.target.value)} maxLength={500} rows={2} disabled={!canUseProfileAssistant && !canUseCvOptimizer} /></label>
               <div className="seeker-ai-panel__actions">
                 <button type="button" onClick={startOptimizeProfileFlow} disabled={isAiLoading}>Optimize Profile</button>
-                <button type="button" onClick={() => void runProfileAssistant()} disabled={!canUseProfileAssistant || isAiLoading}>{isAiLoading ? 'Thinking...' : 'Improve profile'}</button>
-                <button type="button" onClick={() => void runCvOptimizer()} disabled={!canUseCvOptimizer || isAiLoading}>Optimize CV</button>
+                <button type="button" onClick={() => canUseProfileAssistant ? void runProfileAssistant() : openUpgradePrompt('AI_CV_REVIEW', 'AI-powered profile review')} disabled={isAiLoading}>{isAiLoading ? 'Thinking...' : canUseProfileAssistant ? 'Improve profile' : 'Unlock profile review'}</button>
+                <button type="button" onClick={() => canUseCvOptimizer ? void runCvOptimizer() : openUpgradePrompt('AI_CV_IMPROVEMENT', 'AI CV improvement')} disabled={isAiLoading}>{canUseCvOptimizer ? 'Optimize CV' : 'Unlock CV improvement'}</button>
               </div>
               {aiError ? <p role="alert" className="seeker-ai-panel__error">{aiError}</p> : null}
               {aiSuggestions.length > 0 ? <div className="seeker-ai-panel__results"><h3>Profile suggestions</h3>{aiSuggestions.map((item, index) => <article key={`${item.section}-${index}`}><strong>{item.section}</strong><p>{item.suggestion}</p><small>{item.reason}</small><button type="button" onClick={() => handleSuggestionUse(item.section, item.suggestion)}>Use in editor</button></article>)}</div> : null}
@@ -3653,6 +3762,14 @@ function ProfilePage({ mode }: ProfilePageProps) {
           </section>
         </div>
       )}
+
+      {upgradeFeature && upgradeRequiredPlan ? (
+        <SubscriptionUpgradeDialog
+          featureName={upgradeFeature.featureName}
+          requiredPlan={upgradeRequiredPlan}
+          onClose={() => setUpgradeFeature(null)}
+        />
+      ) : null}
 
       <CVTemplateSelector
         isOpen={isTemplateModalOpen}

@@ -136,6 +136,20 @@
 	.subscription-feature-option { min-height: 42px; }
 }
 .subscription-action-button:focus-visible, .subscription-checkout-dialog button:focus-visible { outline: 3px solid rgba(50, 47, 106, .32); outline-offset: 3px; }
+.subscription-upgrade-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 1rem; background: rgba(15, 23, 42, .58); }
+.subscription-upgrade-dialog { position: relative; display: grid; gap: .85rem; width: min(100%, 480px); padding: 1.5rem; border: 1px solid #dbe3ee; border-radius: 14px; background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, .24); }
+.subscription-upgrade-dialog__close { position: absolute; top: .7rem; right: .7rem; display: grid; place-items: center; width: 2rem; height: 2rem; border: 0; border-radius: 7px; background: #f1f5f9; color: #475569; font-size: 1.35rem; cursor: pointer; }
+.subscription-upgrade-dialog__eyebrow { color: var(--brand-primary-active); font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.subscription-upgrade-dialog h2, .subscription-upgrade-dialog p { margin: 0; }
+.subscription-upgrade-dialog h2 { padding-right: 1.8rem; color: #172033; font-size: 1.3rem; }
+.subscription-upgrade-dialog p { color: #64748b; font-size: .92rem; line-height: 1.6; }
+.subscription-upgrade-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .65rem; margin-top: .35rem; }
+.subscription-upgrade-dialog__actions a, .subscription-upgrade-dialog__secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 .95rem; border: 0; border-radius: 8px; background: var(--brand-primary-active); color: #fff; font: inherit; font-size: .85rem; font-weight: 800; text-decoration: none; cursor: pointer; }
+.subscription-upgrade-dialog__actions .subscription-upgrade-dialog__secondary { border: 1px solid #dbe3ee; background: #fff; color: #334155; }
+.subscription-upgrade-dialog__actions a:focus-visible, .subscription-upgrade-dialog__close:focus-visible, .subscription-upgrade-dialog__secondary:focus-visible { outline: 3px solid rgba(50, 47, 106, .32); outline-offset: 3px; }
+.subscription-upgrade-notice { display: grid; justify-items: start; gap: .45rem; padding: .9rem; border: 1px solid #f3d7a5; border-radius: 9px; background: #fffbeb; color: #7c4a03; }
+.subscription-upgrade-notice p { margin: 0; color: #6b5b42; font-size: .84rem; line-height: 1.5; }
+.subscription-upgrade-notice a { color: #8a4b08; font-size: .83rem; font-weight: 800; }
 .subscription-pending-notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid rgba(50, 47, 106, .2); border-left: 4px solid #322F6A; border-radius: 9px; background: #f7f6ff; }
 .subscription-pending-notice strong { color: #322F6A; font-size: .9rem; }
 .subscription-pending-notice p { margin: .25rem 0 0; line-height: 1.45; }

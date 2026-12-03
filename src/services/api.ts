@@ -1399,6 +1399,8 @@ export type GetSeekerProfileResponse = {
       resumeUrl: string | null;
       profilePictureUrl: string | null;
       availability: SeekerAvailability;
+      availabilityIntroStartedAt: string | null;
+      availabilityIntroExpiresAt: string | null;
     };
     onboardingComplete: boolean;
   };
@@ -1426,6 +1428,8 @@ export type UpdateSeekerProfileResponse = {
     location: string | null;
     skills: string[];
     availability: SeekerAvailability;
+    availabilityIntroStartedAt: string | null;
+    availabilityIntroExpiresAt: string | null;
   };
 };
 

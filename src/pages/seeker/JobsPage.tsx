@@ -3,12 +3,16 @@ import { useSearchParams } from 'react-router-dom';
 import { FaFilter, FaSearch, FaTimes } from 'react-icons/fa';
 import SeekerJobCard from '../../components/jobs/SeekerJobCard';
 import { useAuth } from '../../context/AuthContext';
-import { useSubscriptions } from '../../context/SubscriptionContext';
+import { getRequiredPlanForEntitlement, useSubscriptions } from '../../context/SubscriptionContext';
+import { SubscriptionUpgradeDialog } from '../../components/subscriptions/SubscriptionUpgradeDialog';
 import { getSavedJobs, getSeekerJobs, getSeekerRecommendations, requestPersonalizedJobMatches, saveSeekerJob, unsaveSeekerJob, type SeekerJobListItem, type SeekerRecommendation } from '../../services/api';
 
 function JobsPage() {
   const { token, user } = useAuth();
-  const { currentPlan } = useSubscriptions();
+  const { currentPlan, plans } = useSubscriptions();
+  const [showAiMatchingUpgrade, setShowAiMatchingUpgrade] = useState(false);
+  const aiMatchingRequiredPlan = getRequiredPlanForEntitlement('AI_JOB_MATCHING', plans);
+  const canUseAiMatching = currentPlan?.entitlements?.includes('AI_JOB_MATCHING') ?? false;
   const [searchParams, setSearchParams] = useSearchParams();
   const [jobs, setJobs] = useState<SeekerJobListItem[]>([]);
   const [recommendations, setRecommendations] = useState<SeekerRecommendation[]>([]);
@@ -212,7 +216,7 @@ function JobsPage() {
         <div className="seeker-filter-row"><div className="seeker-filter-fields">{renderFilterFields()}</div><button className="seeker-filter-trigger" type="button" onClick={() => setIsFilterOpen(true)}><FaFilter /><span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span></button>{activeFilterCount > 0 && <button className="seeker-filter-clear" type="button" onClick={clearFilters}>Clear filters</button>}</div>
       </section>
       <main className="seeker-jobs-content">
-        <div className="seeker-jobs-toolbar"><div><strong>{isLoading ? 'Finding jobs...' : `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`}</strong>{(search || location || jobType) && <span>{search ? `Showing results for “${search}”` : 'Showing filtered results'}</span>}</div>{!search && !location && !jobType && !workArrangement && !salaryMin && !salaryMax && currentPlan?.entitlements?.includes('AI_JOB_MATCHING') ? <button type="button" className="seeker-jobs-personalized-action" onClick={() => void generatePersonalizedMatches()} disabled={isPersonalizedLoading}>{isPersonalizedLoading ? 'Generating matches...' : 'Generate personalized matches'}</button> : null}</div>
+        <div className="seeker-jobs-toolbar"><div><strong>{isLoading ? 'Finding jobs...' : `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`}</strong>{(search || location || jobType) && <span>{search ? `Showing results for “${search}”` : 'Showing filtered results'}</span>}</div>{!search && !location && !jobType && !workArrangement && !salaryMin && !salaryMax ? canUseAiMatching ? <button type="button" className="seeker-jobs-personalized-action" onClick={() => void generatePersonalizedMatches()} disabled={isPersonalizedLoading}>{isPersonalizedLoading ? 'Generating matches...' : 'Generate personalized matches'}</button> : aiMatchingRequiredPlan ? <button type="button" className="seeker-jobs-personalized-action" onClick={() => setShowAiMatchingUpgrade(true)}>Unlock personalized matches</button> : null : null}</div>
         {personalizedError ? <p className="seeker-jobs-personalized-error" role="alert">{personalizedError}</p> : null}
         {!isLoading && !error && !search && !location && !jobType && recommendations.length > 0 && <section className="seeker-card seeker-jobs-results seeker-jobs-results--recommended"><div className="seeker-section-heading"><div><h2>Recommended for you</h2><span>Based on your skills and profile</span></div></div><div className="seeker-job-list seeker-job-list--jobs-page">{recommendations.filter((recommendation) => !jobs.some((job) => job.id === recommendation.job.id)).map((recommendation) => <SeekerJobCard key={recommendation.job.id} job={recommendation.job} listing saved={savedJobIds.has(recommendation.job.id)} onToggleBookmark={() => void toggleSavedJob(recommendation.job.id)} matchScore={recommendation.matchScore} matchedSkills={recommendation.matchedSkills} />)}</div></section>}
         {!isLoading && !error && personalizedMatches.length > 0 ? <section className="seeker-card seeker-jobs-results seeker-jobs-results--recommended"><div className="seeker-section-heading"><div><h2>Personalized AI matches</h2><span>Generated from your profile and approved job data</span></div></div><div className="seeker-job-list seeker-job-list--jobs-page">{personalizedMatches.map((recommendation) => <SeekerJobCard key={recommendation.job.id} job={recommendation.job} listing saved={savedJobIds.has(recommendation.job.id)} onToggleBookmark={() => void toggleSavedJob(recommendation.job.id)} matchScore={recommendation.matchScore} matchedSkills={recommendation.matchedSkills} />)}</div></section> : null}
@@ -221,6 +225,7 @@ function JobsPage() {
         </section>
       </main>
       {isFilterOpen && <div className="seeker-filter-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsFilterOpen(false); }}><section className="seeker-filter-modal" role="dialog" aria-modal="true" aria-labelledby="seeker-filter-title"><div className="seeker-filter-modal__header"><h2 id="seeker-filter-title">Filter jobs</h2><button type="button" aria-label="Close filters" onClick={() => setIsFilterOpen(false)}><FaTimes /></button></div><div className="seeker-filter-modal__fields"><div className="seeker-filter-fields">{renderFilterFields()}</div></div><div className="seeker-filter-modal__actions"><button type="button" className="seeker-filter-clear" onClick={clearFilters}>Clear filters</button><button type="button" className="seeker-filter-apply" onClick={() => setIsFilterOpen(false)}>Show jobs</button></div></section></div>}
+      {showAiMatchingUpgrade && aiMatchingRequiredPlan ? <SubscriptionUpgradeDialog featureName="Personalized AI job matching" requiredPlan={aiMatchingRequiredPlan} onClose={() => setShowAiMatchingUpgrade(false)} /> : null}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { FaBriefcase, FaChartLine, FaCheckCircle, FaCrown, FaFileAlt, FaMagic, FaSearch, FaUserShield } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
-import { getAccountTypeLabel, useSubscriptions } from '../../context/SubscriptionContext';
+import { getAccountTypeLabel, getRequiredPlanForEntitlement, useSubscriptions } from '../../context/SubscriptionContext';
 import { useAuth } from '../../context/AuthContext';
 import { requestCareerAssistant, type CareerAssistantResult } from '../../services/api';
+import { SubscriptionUpgradeDialog } from '../../components/subscriptions/SubscriptionUpgradeDialog';
 
 type PremiumFeature = { key: string; title: string; description: string; icon: typeof FaMagic; action?: string; to?: string };
 
@@ -30,7 +31,9 @@ const sections: Array<{ title: string; features: PremiumFeature[] }> = [
 function PremiumOverviewPage() {
   const navigate = useNavigate();
   const { token } = useAuth();
-  const { currentPlan, aiUsage, trial } = useSubscriptions();
+  const { currentPlan, aiUsage, trial, plans } = useSubscriptions();
+  const [upgradeFeature, setUpgradeFeature] = useState<{ key: string; name: string } | null>(null);
+  const upgradeRequiredPlan = upgradeFeature ? getRequiredPlanForEntitlement(upgradeFeature.key, plans) : null;
   const planKey = currentPlan?.key?.toUpperCase() ?? 'BASIC';
   const entitlements = useMemo(() => new Set((currentPlan?.entitlements ?? []).map((item) => item.toUpperCase())), [currentPlan?.entitlements]);
   const planLabel = getAccountTypeLabel(planKey, 'Basic');
@@ -75,12 +78,13 @@ function PremiumOverviewPage() {
               const Icon = feature.icon;
               return <article className={`premium-feature-card ${feature.available ? '' : 'premium-feature-card--unavailable'}`} key={feature.key}>
                 <div className="premium-feature-card__icon"><Icon aria-hidden="true" /></div>
-                <div className="premium-feature-card__content"><div className="premium-feature-card__title"><h3>{feature.title}</h3><span>{feature.available ? 'Available' : 'Not enabled'}</span></div><p>{feature.description}</p>{feature.available && feature.action && feature.to ? <button type="button" onClick={() => { if (feature.to) navigate(feature.to); }}>{feature.action}</button> : null}</div>
+                <div className="premium-feature-card__content"><div className="premium-feature-card__title"><h3>{feature.title}</h3><span>{feature.available ? 'Available' : 'Not enabled'}</span></div><p>{feature.description}</p>{feature.available && feature.action && feature.to ? <button type="button" onClick={() => { if (feature.to) navigate(feature.to); }}>{feature.action}</button> : !feature.available ? <button type="button" onClick={() => setUpgradeFeature({ key: feature.key, name: feature.title })}>View upgrade</button> : null}</div>
               </article>;
             })}
           </div>
         </section>
       ))}
+      {upgradeFeature && upgradeRequiredPlan ? <SubscriptionUpgradeDialog featureName={upgradeFeature.name} requiredPlan={upgradeRequiredPlan} onClose={() => setUpgradeFeature(null)} /> : null}
     </main>
   );
 }
