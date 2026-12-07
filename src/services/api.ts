@@ -3131,7 +3131,8 @@ export type ContractData = {
   employerArchivedAt?: string | null;
   job: { id: string; title: string; description?: string; jobType?: string; engagementType?: string };
   application?: { id: string; status: string; createdAt: string } | null;
-  employer: { id: string; firstName: string; lastName: string };
+  employer: { id: string; firstName: string; lastName: string; companyName?: string | null };
+  isAdminOwned?: boolean;
   seeker: {
     id: string;
     firstName: string;

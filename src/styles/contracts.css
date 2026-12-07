@@ -120,6 +120,18 @@
 .contract-review { padding: 1rem; background: var(--surface-muted); border-radius: .75rem; }
 .contract-review p { margin: 0; }
 .contract-state { display: flex; justify-content: center; align-items: center; gap: .5rem; min-height: 40vh; }
+.contract-ownership-dialog-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: rgb(15 23 42 / 58%); }
+.contract-ownership-dialog { position: relative; display: grid; gap: .85rem; width: min(100%, 32rem); padding: clamp(1.25rem, 4vw, 1.75rem); border: 1px solid #e2e8f0; border-radius: 18px; background: #fff; box-shadow: 0 24px 70px rgb(15 23 42 / 25%); }
+.contract-ownership-dialog__icon { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 12px; background: #fff7ed; color: #c2410c; }
+.contract-ownership-dialog h2,
+.contract-ownership-dialog p { margin: 0; }
+.contract-ownership-dialog h2 { padding-right: 2rem; color: var(--text-primary); font-size: 1.15rem; }
+.contract-ownership-dialog p { color: var(--text-secondary); line-height: 1.55; }
+.contract-ownership-dialog p strong { color: var(--text-primary); }
+.contract-ownership-dialog__guidance { padding: .8rem .9rem; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font-size: .9rem; }
+.contract-ownership-dialog__close { position: absolute; top: .8rem; right: .8rem; display: grid; width: 2rem; height: 2rem; place-items: center; border: 0; border-radius: .5rem; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.contract-ownership-dialog__actions { display: flex; justify-content: flex-end; padding-top: .2rem; }
+.contract-ownership-dialog__actions .button { min-height: 2.7rem; }
 .contract-spin { animation: contract-spin 1s linear infinite; }
 @keyframes contract-spin { to { transform: rotate(360deg); } }
 

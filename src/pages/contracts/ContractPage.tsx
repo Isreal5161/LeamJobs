@@ -186,7 +186,9 @@ function ContractPage({ role }: ContractPageProps) {
   const [showFundingReview, setShowFundingReview] = useState(false);
   const [showCompletionConfirmation, setShowCompletionConfirmation] = useState(false);
   const [showCancellationConfirmation, setShowCancellationConfirmation] = useState(false);
+  const [ownershipNotice, setOwnershipNotice] = useState<'fund' | 'confirm-completion' | null>(null);
   const cancellationCloseRef = useRef<HTMLButtonElement>(null);
+  const ownershipNoticeCloseRef = useRef<HTMLButtonElement>(null);
   const autoVerificationKey = useRef('');
   const fundingRequestInFlight = useRef(false);
   const transactionId = searchParams.get('transaction_id');
@@ -225,6 +227,20 @@ function ContractPage({ role }: ContractPageProps) {
       previouslyFocused?.focus();
     };
   }, [isMutating, showCancellationConfirmation]);
+
+  useEffect(() => {
+    if (!ownershipNotice) return undefined;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ownershipNoticeCloseRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOwnershipNotice(null);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [ownershipNotice]);
 
   const loadContract = async () => {
     if (!token || !contractId) return;
@@ -369,6 +385,10 @@ function ContractPage({ role }: ContractPageProps) {
 
   const fundContract = async () => {
     if (!token || !contractId || (role === 'ADMIN' && !canAdminFund) || isMutating || fundingRequestInFlight.current) return;
+    if (role === 'ADMIN' && contract?.isAdminOwned === false) {
+      setOwnershipNotice('fund');
+      return;
+    }
     fundingRequestInFlight.current = true;
     setIsMutating(true);
     setError('');
@@ -566,6 +586,10 @@ function ContractPage({ role }: ContractPageProps) {
 
   const confirmCompletion = async () => {
     if (!token || !contractId || (role === 'ADMIN' && !canAdminConfirmCompletion) || isMutating) return;
+    if (role === 'ADMIN' && contract?.isAdminOwned === false) {
+      setOwnershipNotice('confirm-completion');
+      return;
+    }
     setIsMutating(true);
     setError('');
     try {
@@ -977,6 +1001,27 @@ function ContractPage({ role }: ContractPageProps) {
               <button type="button" className="button button--primary contract-cancel-confirm" onClick={() => void cancelContract()} disabled={isMutating}>
                 {isMutating ? 'Cancelling...' : 'Cancel contract'}
               </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+      {role === 'ADMIN' && ownershipNotice ? (
+        <div className="contract-ownership-dialog-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setOwnershipNotice(null);
+        }}>
+          <section className="contract-ownership-dialog" role="alertdialog" aria-modal="true" aria-labelledby="contract-ownership-title" aria-describedby="contract-ownership-description">
+            <button ref={ownershipNoticeCloseRef} type="button" className="contract-ownership-dialog__close" aria-label="Close notice" onClick={() => setOwnershipNotice(null)}><FaTimes /></button>
+            <span className="contract-ownership-dialog__icon" aria-hidden="true"><FaLock /></span>
+            <h2 id="contract-ownership-title">This contract belongs to the employer</h2>
+            <p id="contract-ownership-description">
+              This project is owned by <strong>{contract.employer.companyName?.trim() || displayName(contract.employer) || 'the employer'}</strong>.
+              {ownershipNotice === 'fund'
+                ? ' Only the owning employer can fund this project.'
+                : ' Only the owning employer can confirm the submitted work.'}
+            </p>
+            <p className="contract-ownership-dialog__guidance">You can continue to monitor the contract in Admin. Once the employer completes their action, use the existing escrow review and release workflow as appropriate.</p>
+            <div className="contract-ownership-dialog__actions">
+              <button type="button" className="button button--primary" onClick={() => setOwnershipNotice(null)}>Understood</button>
             </div>
           </section>
         </div>
