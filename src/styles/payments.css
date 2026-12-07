@@ -131,6 +131,7 @@ button.payment-wallet-switch__item[aria-pressed="true"] { border-color: #322F6A;
 .payment-section-heading h2 { margin: .25rem 0 0; color: #172033; font-size: 1.2rem; }
 .payment-section-kicker { display: inline-flex; align-items: center; gap: .45rem; color: var(--brand-secondary); font-size: .75rem; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }
 .admin-payments-page { --payment-accent: #e5682f; }
+.admin-payments-page .admin-release-queue { border-top: 3px solid var(--payment-accent); box-shadow: 0 12px 28px rgba(15, 23, 42, .07); }
 .admin-payments-page .payment-hero span,
 .admin-payments-page .payment-heading > div > span,
 .admin-payments-page .payment-section-kicker { color: var(--payment-accent); }
