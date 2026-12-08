@@ -126,6 +126,22 @@ const friendlyError = (failure: ApiFailure) => failure.status === 401
     ? 'You do not have permission to view this information.'
     : 'We could not load this information. Please try again.';
 type PaymentListSection = 'payments' | 'transactions' | 'withdrawals';
+const WALLET_CURRENCY_PREFERENCE_KEY = 'leamjobs-seeker-wallet-currency';
+
+const readWalletCurrencyPreference = () => {
+  if (typeof window === 'undefined') return { currency: 'NGN', error: '' };
+  try {
+    return {
+      currency: window.localStorage.getItem(WALLET_CURRENCY_PREFERENCE_KEY) === 'USD' ? 'USD' : 'NGN',
+      error: '',
+    };
+  } catch {
+    return {
+      currency: 'NGN',
+      error: 'Your saved currency preference could not be read. NGN is selected for now.',
+    };
+  }
+};
 
 function SectionState({ error, empty, children }: { error?: string; empty: string; children: ReactNode }) {
   if (error) return <p className="payment-copy payment-copy--error" role="alert">{error}</p>;
@@ -135,7 +151,8 @@ function SectionState({ error, empty, children }: { error?: string; empty: strin
 function PaymentsPage() {
   const { token } = useAuth();
   const [summary, setSummary] = useState<SeekerPaymentSummary | null>(null);
-  const [selectedCurrency, setSelectedCurrency] = useState('NGN');
+  const [currencyPreference, setCurrencyPreference] = useState(readWalletCurrencyPreference);
+  const selectedCurrency = currencyPreference.currency;
   const [payments, setPayments] = useState<SeekerPaymentItem[]>([]);
   const [transactions, setTransactions] = useState<SeekerTransactionItem[]>([]);
   const [withdrawals, setWithdrawals] = useState<SeekerWithdrawalItem[]>([]);
@@ -210,6 +227,18 @@ function PaymentsPage() {
     : null;
   const withdrawalEnabled = Boolean(withdrawalCapability)
     && paymentCapabilities?.withdrawalsEnabled === true;
+
+  const selectWalletCurrency = (nextCurrency: string) => {
+    let preferenceError = '';
+    if (nextCurrency === 'NGN' || nextCurrency === 'USD') {
+      try {
+        window.localStorage.setItem(WALLET_CURRENCY_PREFERENCE_KEY, nextCurrency);
+      } catch {
+        preferenceError = 'Your selection is active, but this browser could not save your currency preference.';
+      }
+    }
+    setCurrencyPreference({ currency: nextCurrency, error: preferenceError });
+  };
 
   const loadPaymentData = async () => {
     const requestId = ++dataRequestRef.current;
@@ -679,7 +708,22 @@ function PaymentsPage() {
   return <div className="payment-page">
     <section className="payment-hero"><div><span>Seeker wallet</span><h1>Your earnings</h1><p>Track completed work, available balance, and withdrawal requests.</p></div><FaMoneyBillWave aria-hidden="true" /></section>
     <section className="payment-wallet-switch" aria-label="Currency wallets">
-      <div className="payment-wallet-switch__heading"><h2>Your wallets</h2><p>Balances and activity are kept separate by currency.</p></div>
+      <div className="payment-wallet-switch__header">
+        <div className="payment-wallet-switch__heading"><h2>Your wallets</h2><p>Balances and activity are kept separate by currency.</p></div>
+        <fieldset className="payment-currency-toggle">
+          <legend>View wallet</legend>
+          <div className="payment-currency-toggle__options" role="group" aria-label="Choose wallet currency">
+            {(['NGN', 'USD'] as const).map((walletCurrency) => <button
+              type="button"
+              key={walletCurrency}
+              aria-pressed={selectedCurrency === walletCurrency}
+              onClick={() => selectWalletCurrency(walletCurrency)}
+            >{walletCurrency}</button>)}
+          </div>
+        </fieldset>
+      </div>
+      <p className="payment-wallet-switch__note">Switching shows that currency’s separate wallet; it does not convert or move money.</p>
+      {currencyPreference.error ? <p className="payment-copy payment-copy--error" role="status">{currencyPreference.error}</p> : null}
       <div className="payment-wallet-switch__items">
         {summary?.wallets?.length === 0 && <p className="payment-copy">Your wallet will appear here when it’s ready.</p>}
         {(summary?.wallets ?? []).map((wallet) => <button
@@ -687,7 +731,7 @@ function PaymentsPage() {
           className="payment-wallet-switch__item"
           key={wallet.currency}
           aria-pressed={selectedCurrency === wallet.currency}
-          onClick={() => setSelectedCurrency(wallet.currency)}
+          onClick={() => selectWalletCurrency(wallet.currency)}
         ><span>{wallet.currency} wallet</span><strong>{formatMoney(wallet.availableBalance, wallet.currency)}</strong></button>)}
         {!summary?.wallets?.some(({ currency: walletCurrency }) => walletCurrency === 'USD') && <div className="payment-wallet-switch__item payment-wallet-switch__item--disabled">
           <span>USD wallet</span><strong>Not set up yet</strong><small>Your USD wallet can receive USD earnings once it’s set up.</small>
