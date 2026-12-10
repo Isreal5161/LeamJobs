@@ -245,7 +245,8 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
         {payment ? (
           <>
             <h1>
-              {status === 'SUCCESSFUL' ? 'Payment successful'
+              {status === 'SUCCESSFUL' && payment.payment.manualReviewRequired ? 'Payment needs review'
+                : status === 'SUCCESSFUL' ? 'Payment successful'
                 : status === 'PENDING' ? 'Payment pending'
                   : status === 'PROCESSING' ? 'Payment processing'
                     : status === 'FAILED' ? 'Payment failed'

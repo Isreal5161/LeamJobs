@@ -2347,6 +2347,9 @@ export type AdminPayment = {
   currency: string;
   status: AdminPaymentStatus;
   manualReviewRequired: boolean;
+  manualReviewReason: string | null;
+  manualReviewReasons: string[];
+  additionalProviderTransactionIds: string[];
   verifiedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -3108,6 +3111,8 @@ export type ContractPayment = {
   paymentType: string;
   provider?: string | null;
   providerReference?: string | null;
+  manualReviewRequired?: boolean;
+  manualReviewReason?: string | null;
   verifiedAt: string | null;
   createdAt: string;
 };

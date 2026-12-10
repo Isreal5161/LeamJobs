@@ -425,7 +425,13 @@ function ContractPage({ role }: ContractPageProps) {
         }
         window.location.assign(result.data.data.payment.checkoutUrl);
       } else {
-        setMessage(result.data.data.alreadyFunded ? 'This contract is already funded.' : 'Payment is already being processed.');
+        setMessage(result.data.data.payment.manualReviewRequired
+          ? result.data.data.payment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES'
+            ? 'Flutterwave confirmed multiple successful charges for this reference. Escrow funding is protected against duplicates; an administrator must review the charges and escrow status.'
+            : 'The provider confirmed payment, but it has not funded escrow. Do not pay again; an administrator must review it.'
+          : result.data.data.alreadyFunded
+            ? 'This contract is already funded.'
+            : 'Payment is already being processed.');
         await loadContract();
       }
     } catch {
@@ -641,13 +647,15 @@ function ContractPage({ role }: ContractPageProps) {
 
   const freelance = contract.freelance;
   const escrow = freelance.escrow;
+  const payment = escrow?.payments?.[0];
   const fundingSummary = getFundingSummary(freelance, contract.funding, escrow);
   const isVerifiedFundedEscrow = hasVerifiedEscrowFunding(contract);
   const isFunded = escrow?.status === 'FUNDED' && isVerifiedFundedEscrow;
   const isReleaseEligible = escrow?.status === 'RELEASE_ELIGIBLE' && isVerifiedFundedEscrow;
   const isReleased = escrow?.status === 'RELEASED' && isVerifiedFundedEscrow;
-  const paymentNeedsReview = ['FUNDED', 'RELEASE_ELIGIBLE', 'RELEASED'].includes(escrow?.status ?? '')
-    && !isVerifiedFundedEscrow;
+  const paymentNeedsReview = payment?.manualReviewRequired === true
+    || (['FUNDED', 'RELEASE_ELIGIBLE', 'RELEASED'].includes(escrow?.status ?? '')
+      && !isVerifiedFundedEscrow);
   const escrowStatusLabel = paymentNeedsReview ? 'Payment verification review' : escrow?.status ?? contract.status;
   const canCancelContract = role === 'EMPLOYER'
     && user?.role === 'EMPLOYER'
@@ -668,7 +676,9 @@ function ContractPage({ role }: ContractPageProps) {
   });
   const hasCompletedFunding = alreadyFunded || isVerifiedFundedEscrow;
   const contractFundingEnabled = paymentCapabilities?.contractFundingEnabled === true;
-  const canShowFundingAction = (role !== 'ADMIN' || canAdminFund) && canShowContractFundingAction({
+  const canShowFundingAction = (role !== 'ADMIN' || canAdminFund)
+    && !paymentNeedsReview
+    && canShowContractFundingAction({
     role,
     contractType: contract.type,
     contractStatus: contract.status,
@@ -678,7 +688,6 @@ function ContractPage({ role }: ContractPageProps) {
     fundingTermsValid: fundingSummary.model !== 'UNKNOWN',
     ownsContract: role !== 'EMPLOYER' || (user?.role === 'EMPLOYER' && user.id === contract.employerId),
   });
-  const payment = escrow?.payments?.[0];
   const timeline = [
     {
       label: 'Contract accepted',
@@ -940,8 +949,11 @@ function ContractPage({ role }: ContractPageProps) {
           </div>
         </article>
         <article className="contract-panel">
-          <div className="contract-panel-heading"><FaCreditCard /><div><h2>Protected payment</h2><p>{paymentNeedsReview ? 'The escrow status does not have a matching verified provider payment. The payment needs manual review.' : isReleased ? 'Funds have been released for this project.' : isFunded ? 'Payment is secured and held by LeamJobs until completion and release.' : isReleaseEligible ? 'Funds are ready for admin release.' : 'Payment is held securely by LeamJobs. It is not released to the seeker until the approved completion and release process.'}</p></div></div>
-          <div className="contract-escrow-status"><strong>{escrow?.status ?? 'UNFUNDED'}</strong><span>{escrow?.fundedAt ? `Funded ${new Date(escrow.fundedAt).toLocaleDateString()}` : 'Waiting for employer payment'}</span>{isReleased ? <span>Funds released to the seeker wallet.</span> : null}{escrow?.payments?.length ? <span>Payment status: {escrow.payments[0].status}</span> : null}</div>
+          <div className="contract-panel-heading"><FaCreditCard /><div><h2>Protected payment</h2><p>{payment?.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Flutterwave confirmed multiple successful charges for this reference. Escrow funding is protected against duplicates; an administrator must review the charges and escrow status.' : payment?.manualReviewRequired ? 'The provider confirmed payment, but the escrow remains unfunded. An administrator must review this payment before work can begin.' : paymentNeedsReview ? 'The escrow status does not have a matching verified provider payment. The payment needs manual review.' : isReleased ? 'Funds have been released for this project.' : isFunded ? 'Payment is secured and held by LeamJobs until completion and release.' : isReleaseEligible ? 'Funds are ready for admin release.' : 'Payment is held securely by LeamJobs. It is not released to the seeker until the approved completion and release process.'}</p></div></div>
+          <div className="contract-escrow-status"><strong>{escrow?.status ?? 'UNFUNDED'}</strong><span>{escrow?.fundedAt ? `Funded ${new Date(escrow.fundedAt).toLocaleDateString()}` : 'Waiting for employer payment'}</span>{isReleased ? <span>Funds released to the seeker wallet.</span> : null}{payment ? <span>Payment status: {payment.status}</span> : null}{payment?.manualReviewRequired ? <span role="alert">{payment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'The additional provider-confirmed charge requires administrator review; escrow status must also be reconciled.' : 'Payment confirmed by the provider; escrow funding requires administrator review.'}</span> : null}{payment && ['PENDING', 'PROCESSING'].includes(payment.status) && payment.providerReference && (role === 'EMPLOYER' || (role === 'ADMIN' && canAdminFund)) ? <button type="button" className="button button--secondary contract-action--secondary" onClick={() => {
+            const params = new URLSearchParams({ contractId: contract.id, providerReference: payment.providerReference ?? '' });
+            navigate(`/${role === 'ADMIN' ? 'admin' : 'employer'}/contracts/payment-result?${params.toString()}`);
+          }}>Check payment status</button> : null}</div>
           {canCancelContract ? <div className="contract-cancellation-action">
             <p>This contract has no recorded payment attempt or financial activity. Cancelling it also rejects the selected application and makes the selection available for a replacement.</p>
             <button type="button" className="button button--secondary contract-action contract-action--cancel" onClick={() => setShowCancellationConfirmation(true)} disabled={isMutating || isVerifyingReturn}>Cancel contract</button>
