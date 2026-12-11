@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getAccountTypeLabel, useSubscriptions } from '../../context/SubscriptionContext';
 import { cancelSeekerSubscriptionPayment, verifySeekerSubscriptionPayment } from '../../services/api';
 
-type PaymentResultState = 'verifying' | 'success' | 'pending' | 'failed' | 'cancelled' | 'cancelledByUser' | 'missing';
+type PaymentResultState = 'verifying' | 'success' | 'pending' | 'review' | 'failed' | 'cancelled' | 'missing';
 
 const idempotencyStorageKey = (userId: string, planId: string) => `leamjobs:subscription-checkout:${userId}:${planId}`;
 
@@ -17,6 +17,10 @@ function SubscriptionPaymentResultPage() {
   const [confirmedPlanName, setConfirmedPlanName] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [canCancel, setCanCancel] = useState(false);
+  const [cancellationRequested, setCancellationRequested] = useState(false);
+  const [checkoutExpiresAt, setCheckoutExpiresAt] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [reviewSubscriptionActive, setReviewSubscriptionActive] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
   const cancelRequestInFlight = useRef(false);
@@ -56,22 +60,37 @@ function SubscriptionPaymentResultPage() {
     void verificationRequestRef.current.request.then(async (result) => {
       if (!isCurrent) return;
       if (!result.ok) {
-        const isRetryable = result.status === 0 || result.status >= 500 || result.status === 429;
-        setResultState(isRetryable ? 'pending' : 'failed');
-        if (!isRetryable) clearAttemptKey();
+        setResultState('pending');
         return;
       }
 
-      const { payment, subscription, pending, failed, failureType } = result.data.data;
+      const { payment, subscription, pending, failed, cancelled, manualReviewRequired, failureType } = result.data.data;
+      setCheckoutExpiresAt(payment.checkoutExpiresAt);
+      setCancellationRequested(payment.cancellationRequested);
+      if (payment.status === 'SUCCESSFUL' && manualReviewRequired) {
+        setResultState('review');
+        setCanCancel(false);
+        setReviewSubscriptionActive(subscription?.status === 'ACTIVE');
+        return;
+      }
       if (failed) {
         setResultState(failureType === 'cancelled' ? 'cancelled' : 'failed');
         clearAttemptKey(subscription?.plan?.id);
         return;
       }
+      if (cancelled || payment.status === 'CANCELLED') {
+        setResultState('cancelled');
+        setCanCancel(false);
+        clearAttemptKey(subscription?.plan?.id);
+        try { await refresh(); } catch { /* Provider-confirmed cancellation remains authoritative. */ }
+        return;
+      }
 
       if (pending || ['PENDING', 'PROCESSING'].includes(String(payment.status))) {
         setResultState('pending');
-        setCanCancel(payment.status === 'PENDING' && subscription?.status === 'PENDING');
+        setCanCancel(['PENDING', 'PROCESSING'].includes(payment.status)
+          && subscription?.status === 'PENDING'
+          && !payment.cancellationRequested);
         return;
       }
 
@@ -96,6 +115,18 @@ function SubscriptionPaymentResultPage() {
     return () => { isCurrent = false; };
   }, [planKey, providerReference, refresh, retryCount, token, transactionId, user?.id]);
 
+  useEffect(() => {
+    if (!['pending', 'review'].includes(resultState)) return undefined;
+    const timer = window.setInterval(() => setRetryCount((count) => count + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [resultState]);
+
+  useEffect(() => {
+    if (!['pending', 'review'].includes(resultState) || !checkoutExpiresAt) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [checkoutExpiresAt, resultState]);
+
   const clearAttemptKey = (verifiedPlanId?: string) => {
     if (!user?.id) return;
     const planId = verifiedPlanId ?? plansRef.current.find((plan) => plan.key?.toUpperCase() === planKey)?.id;
@@ -110,14 +141,14 @@ function SubscriptionPaymentResultPage() {
     setCancelError('');
 
     try {
-      const result = await cancelSeekerSubscriptionPayment(providerReference, token);
+      const result = await cancelSeekerSubscriptionPayment(providerReference, transactionId, token);
       if (result.ok && result.data.data.status === 'CANCELLED') {
         const cancelledSubscription = subscriptions.find((subscription) => (
           subscription.pendingPayment?.providerReference === providerReference
         ));
         clearAttemptKey(cancelledSubscription?.planId);
         setCanCancel(false);
-        setResultState('cancelledByUser');
+        setResultState('cancelled');
         try {
           await refresh();
         } catch {
@@ -125,12 +156,40 @@ function SubscriptionPaymentResultPage() {
         }
         return;
       }
+      if (result.ok && result.data.data.status === 'PROCESSING') {
+        setCanCancel(false);
+        setCancellationRequested(true);
+        setResultState('pending');
+        setRetryCount((count) => count + 1);
+        try { await refresh(); } catch { /* The payment remains unresolved until provider reconciliation. */ }
+        return;
+      }
+      if (result.ok && result.data.data.status === 'SUCCESSFUL') {
+        setCanCancel(false);
+        setRetryCount((count) => count + 1);
+        return;
+      }
+      if (result.ok && result.data.data.status === 'FAILED') {
+        setCanCancel(false);
+        setResultState('failed');
+        clearAttemptKey();
+        try { await refresh(); } catch { /* The provider-confirmed result remains authoritative. */ }
+        return;
+      }
 
       if (!result.ok && result.status === 409) {
         try { await refresh(); } catch { /* Verification below decides whether activation won the race. */ }
         const verification = await verifySeekerSubscriptionPayment(providerReference, transactionId, token, true);
         if (verification.ok) {
-          const { payment, subscription, pending, failed, failureType } = verification.data.data;
+          const { payment, subscription, pending, failed, cancelled, failureType } = verification.data.data;
+          setCheckoutExpiresAt(payment.checkoutExpiresAt);
+          setCancellationRequested(payment.cancellationRequested);
+          if (payment.status === 'SUCCESSFUL' && verification.data.data.manualReviewRequired) {
+            setCanCancel(false);
+            setResultState('review');
+            setReviewSubscriptionActive(subscription?.status === 'ACTIVE');
+            return;
+          }
           if (payment.status === 'SUCCESSFUL' && subscription?.status === 'ACTIVE') {
             setCanCancel(false);
             setConfirmedPlanName(subscription.plan?.displayName ?? getAccountTypeLabel(planKey));
@@ -149,8 +208,17 @@ function SubscriptionPaymentResultPage() {
             clearAttemptKey(subscription?.plan?.id);
             return;
           }
+          if (cancelled || payment.status === 'CANCELLED') {
+            setCanCancel(false);
+            setResultState('cancelled');
+            clearAttemptKey(subscription?.plan?.id);
+            try { await refresh(); } catch { /* Provider-confirmed cancellation remains authoritative. */ }
+            return;
+          }
           if (pending || ['PENDING', 'PROCESSING'].includes(String(payment.status))) {
-            setCanCancel(payment.status === 'PENDING' && subscription?.status === 'PENDING');
+            setCanCancel(['PENDING', 'PROCESSING'].includes(String(payment.status))
+              && subscription?.status === 'PENDING'
+              && !payment.cancellationRequested);
           }
         }
       }
@@ -164,16 +232,20 @@ function SubscriptionPaymentResultPage() {
     }
   };
 
+  const checkoutRemainingMs = checkoutExpiresAt
+    ? Math.max(0, new Date(checkoutExpiresAt).getTime() - now)
+    : null;
+
   return (
     <main className="seeker-layout__main subscription-page subscription-result-page">
       <section className={`subscription-result-panel subscription-result-panel--${resultState}`} aria-live="polite">
         <span className="subscription-result-icon" aria-hidden="true">
-          {resultState === 'success' ? <FaCheckCircle /> : resultState === 'pending' || resultState === 'verifying' ? <FaClock /> : <FaExclamationCircle />}
+          {resultState === 'success' ? <FaCheckCircle /> : ['pending', 'review', 'verifying'].includes(resultState) ? <FaClock /> : <FaExclamationCircle />}
         </span>
         <span className="seeker-subscription-eyebrow"><FaLock aria-hidden="true" /> Secure payment confirmation</span>
         {resultState === 'verifying' ? <>
           <h1>Verifying your payment</h1>
-          <p>Paystack is confirming your transaction. Subscription access is granted only after server verification.</p>
+          <p>The payment provider is confirming your transaction. Subscription access is granted only after server verification.</p>
           <span className="subscription-result-progress"><FaSpinner className="subscription-spin" aria-hidden="true" /> Checking payment securely…</span>
         </> : null}
         {resultState === 'success' ? <>
@@ -181,19 +253,35 @@ function SubscriptionPaymentResultPage() {
           <p>Your {confirmedPlanName ?? getAccountTypeLabel(planKey)} plan is active. Your subscription access has been updated.</p>
           <Link className="subscription-action-button" to="/seeker/dashboard">Continue to LeamJobs</Link>
         </> : null}
+        {resultState === 'review' ? <>
+          <h1>{reviewSubscriptionActive ? 'Subscription active — payment review required' : 'Payment confirmed — review required'}</h1>
+          <p>{reviewSubscriptionActive
+            ? 'Your subscription is active. Flutterwave reported more than one successful transaction for this payment reference, so the additional charge is being reviewed.'
+            : 'Flutterwave confirmed this payment after the subscription attempt had already ended. Subscription access has not been activated, and you must not start another payment while this charge is being reviewed.'}</p>
+          <button type="button" className="subscription-action-button" onClick={() => setRetryCount((count) => count + 1)}>Check payment status</button>
+          <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Return to Subscription</Link>
+        </> : null}
         {resultState === 'pending' ? <>
           <h1>{canCancel ? 'Payment not completed' : 'Payment is being confirmed'}</h1>
           <p>{canCancel
             ? "Your payment hasn't been completed yet. Your subscription has not been activated."
-            : 'We have not received final confirmation yet. No subscription access is granted until LeamJobs verifies a successful payment.'}</p>
+            : cancellationRequested
+              ? 'Cancellation was requested, but the provider has not confirmed the final transaction state. The payment remains under review and another attempt is blocked until it is resolved.'
+              : 'We have not received final confirmation yet. No subscription access is granted until LeamJobs verifies a successful payment.'}</p>
+          {checkoutRemainingMs !== null ? (
+            <p className="subscription-result-note" role="status">
+              {checkoutRemainingMs > 0
+                ? `Checkout session expires in ${Math.floor(checkoutRemainingMs / 60_000)}:${String(Math.floor((checkoutRemainingMs % 60_000) / 1_000)).padStart(2, '0')}.`
+                : 'Checkout session expired. The payment is still being reconciled; expiry alone does not confirm failure.'}
+            </p>
+          ) : null}
           {canCancel ? <div className="subscription-result-not-completed" role="status">
-            <p>You can cancel this pending attempt and start a new subscription whenever you're ready.</p>
+            <p>You can request cancellation. A new attempt stays unavailable until the provider confirms a final status.</p>
             {cancelError ? <p className="subscription-result-cancel-error" role="alert">{cancelError}</p> : null}
             <div className="subscription-result-actions">
               <button type="button" className="subscription-action-button" onClick={() => void handleCancelPayment()} disabled={isCancelling} aria-busy={isCancelling}>
-                {isCancelling ? <><FaSpinner className="subscription-spin" aria-hidden="true" /> Canceling payment...</> : 'Cancel Payment'}
+                {isCancelling ? <><FaSpinner className="subscription-spin" aria-hidden="true" /> Checking cancellation...</> : 'Request Cancellation'}
               </button>
-              <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Try Again</Link>
               <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Return to Subscription</Link>
             </div>
           </div> : null}
@@ -211,11 +299,6 @@ function SubscriptionPaymentResultPage() {
           <h1>Payment cancelled</h1>
           <p>Your payment was cancelled and your subscription has not been activated. You can return to plans and try again when you are ready.</p>
           <Link className="subscription-action-button" to="/seeker/subscription">Return to plans</Link>
-        </> : null}
-        {resultState === 'cancelledByUser' ? <>
-          <h1>Payment cancelled</h1>
-          <p>Your subscription payment attempt has been cancelled. You can start a new subscription whenever you're ready.</p>
-          <Link className="subscription-action-button" to="/seeker/subscription">Return to Subscription</Link>
         </> : null}
         {resultState === 'missing' ? <>
           <h1>We couldn’t identify this payment</h1>

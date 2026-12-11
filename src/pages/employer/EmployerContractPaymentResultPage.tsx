@@ -54,6 +54,7 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
   const [isRetrying, setIsRetrying] = useState(false);
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [now, setNow] = useState(Date.now());
   const statusRequestInFlight = useRef(false);
   const cancelRequestInFlight = useRef(false);
   const retryRequestInFlight = useRef(false);
@@ -205,6 +206,23 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
   const status = payment?.payment.status && paymentStates.has(payment.payment.status)
     ? payment.payment.status
     : null;
+  const hasPendingPayment = ['PENDING', 'PROCESSING'].includes(status ?? '');
+
+  useEffect(() => {
+    if (!hasPendingPayment) return undefined;
+    const timer = window.setInterval(() => void checkPaymentStatus(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [checkPaymentStatus, hasPendingPayment]);
+
+  useEffect(() => {
+    if (!hasPendingPayment || !payment?.payment.checkoutExpiresAt) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [hasPendingPayment, payment?.payment.checkoutExpiresAt]);
+
+  const checkoutRemainingMs = payment?.payment.checkoutExpiresAt
+    ? Math.max(0, new Date(payment.payment.checkoutExpiresAt).getTime() - now)
+    : null;
   const icon = status === 'SUCCESSFUL'
     ? <FaCheckCircle />
     : ['PENDING', 'PROCESSING'].includes(status ?? '') || isChecking
@@ -265,6 +283,13 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
             {payment.providerConfirmationPending ? (
               <p className="employer-payment-result-note" role="status">
                 {payment.payment.provider ?? 'The payment provider'} has not confirmed the transaction yet. Your contract will not be marked funded unless the backend verifies a successful payment.
+              </p>
+            ) : null}
+            {hasPendingPayment && checkoutRemainingMs !== null ? (
+              <p className="employer-payment-result-note" role="status">
+                {checkoutRemainingMs > 0
+                  ? `Checkout session expires in ${Math.floor(checkoutRemainingMs / 60_000)}:${String(Math.floor((checkoutRemainingMs % 60_000) / 1_000)).padStart(2, '0')}.`
+                  : 'Checkout session expired. The payment is still being reconciled; expiry alone does not confirm failure.'}
               </p>
             ) : null}
           </>

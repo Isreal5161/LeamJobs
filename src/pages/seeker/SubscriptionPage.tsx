@@ -110,7 +110,7 @@ function SubscriptionPage() {
         }
         setCheckoutError(result.status === 0 || result.status >= 500
           ? result.status === 502
-            ? 'Paystack could not start this checkout. Close this review and begin a new attempt.'
+          ? 'The payment provider could not start this checkout. Close this review and begin a new attempt.'
             : 'We could not confirm whether checkout started. Reopen this plan to safely retry the same attempt.'
           : 'We could not start checkout for this plan. Please review the plan and try again.');
         return;
@@ -118,6 +118,16 @@ function SubscriptionPage() {
 
       if (!result.data?.data?.checkoutUrl) {
         const paymentStatus = String(result.data?.data?.payment?.status ?? '');
+        if (paymentStatus === 'SUCCESSFUL' || ['FAILED', 'CANCELLED'].includes(paymentStatus)) {
+          const providerReference = result.data.data.payment?.providerReference;
+          if (providerReference) {
+            const params = new URLSearchParams({ reference: providerReference, plan: plans.find((plan) => plan.id === planId)?.key ?? '' });
+            navigate(`/seeker/subscription/payment-result?${params.toString()}`);
+          } else {
+            setCheckoutError('This payment needs status confirmation. Return to your subscriptions and check its latest status.');
+          }
+          return;
+        }
         if (result.data.data.initializing || paymentStatus === 'PROCESSING') {
           const providerReference = result.data.data.payment?.providerReference;
           if (providerReference) {

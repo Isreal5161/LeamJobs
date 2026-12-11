@@ -101,6 +101,8 @@ export type SeekerSubscription = {
     providerReference: string;
     transactionId: string | null;
     checkoutUrl: string | null;
+    checkoutExpiresAt: string | null;
+    cancellationRequested: boolean;
     status: string;
   } | null;
 };

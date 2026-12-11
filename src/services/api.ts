@@ -2755,7 +2755,7 @@ export type SeekerSubscriptionState = {
     createdAt: string;
     updatedAt: string;
     plan: SeekerSubscriptionPlan | null;
-    payments: Array<{ id: string; subscriptionId: string | null; providerReference: string; transactionId: string | null; amount: string | null; currency: string; status: string; paymentType: string; provider: string; verifiedAt: string | null; createdAt: string; checkoutUrl: string | null }>;
+    payments: Array<{ id: string; subscriptionId: string | null; providerReference: string; transactionId: string | null; amount: string | null; currency: string; status: string; paymentType: string; provider: string; verifiedAt: string | null; createdAt: string; checkoutUrl: string | null; checkoutExpiresAt: string | null; cancellationRequested: boolean; checkoutSessionExpiredAt: string | null; manualReviewRequired?: boolean }>;
   }>;
   currentSubscription: SeekerSubscriptionState['subscriptions'][number] | null;
   activeSubscription: SeekerSubscriptionState['subscriptions'][number] | null;
@@ -2791,6 +2791,10 @@ export type SeekerSubscriptionPaymentRecord = {
   verifiedAt: string | null;
   createdAt: string;
   checkoutUrl: string | null;
+  checkoutExpiresAt: string | null;
+  cancellationRequested: boolean;
+  checkoutSessionExpiredAt: string | null;
+  manualReviewRequired?: boolean;
 };
 
 export function getSeekerSubscriptionPlans(token: string) {
@@ -2840,7 +2844,7 @@ export function createSeekerSubscriptionCheckout(planId: string, token: string, 
 }
 
 export function verifySeekerSubscriptionPayment(providerReference: string | undefined, transactionId: string | undefined, token: string, returnFailureState = false) {
-  return request<{ success: true; data: { payment: SeekerSubscriptionPaymentRecord; subscription: SeekerSubscriptionCheckoutRecord | null; alreadyVerified: boolean; pending?: boolean; failed?: boolean; failureType?: 'failed' | 'cancelled' } }>({
+  return request<{ success: true; data: { payment: SeekerSubscriptionPaymentRecord; subscription: SeekerSubscriptionCheckoutRecord | null; alreadyVerified: boolean; pending?: boolean; failed?: boolean; cancelled?: boolean; manualReviewRequired?: boolean; failureType?: 'failed' | 'cancelled' } }>({
     method: 'POST',
     endpoint: '/seeker/subscriptions/verify',
     body: { ...(providerReference ? { providerReference } : {}), ...(transactionId ? { transactionId } : {}), ...(returnFailureState ? { returnFailureState: true } : {}) },
@@ -2848,11 +2852,11 @@ export function verifySeekerSubscriptionPayment(providerReference: string | unde
   });
 }
 
-export function cancelSeekerSubscriptionPayment(providerReference: string, token: string) {
-  return request<{ success: true; data: { status: 'CANCELLED' } }>({
+export function cancelSeekerSubscriptionPayment(providerReference: string, transactionId: string | undefined, token: string) {
+  return request<{ success: true; data: { status: 'PROCESSING' | 'SUCCESSFUL' | 'FAILED' | 'CANCELLED'; cancellationRequested?: boolean } }>({
     method: 'POST',
     endpoint: '/seeker/subscriptions/payment/cancel',
-    body: { providerReference },
+    body: { providerReference, ...(transactionId ? { transactionId } : {}) },
     token,
   });
 }
@@ -3111,6 +3115,10 @@ export type ContractPayment = {
   paymentType: string;
   provider?: string | null;
   providerReference?: string | null;
+  checkoutUrl?: string | null;
+  checkoutExpiresAt?: string | null;
+  cancellationRequested?: boolean;
+  checkoutSessionExpiredAt?: string | null;
   manualReviewRequired?: boolean;
   manualReviewReason?: string | null;
   verifiedAt: string | null;
