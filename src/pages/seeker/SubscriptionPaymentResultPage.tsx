@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getAccountTypeLabel, useSubscriptions } from '../../context/SubscriptionContext';
 import { cancelSeekerSubscriptionPayment, verifySeekerSubscriptionPayment } from '../../services/api';
 
-type PaymentResultState = 'verifying' | 'success' | 'pending' | 'review' | 'failed' | 'cancelled' | 'missing';
+type PaymentResultState = 'verifying' | 'success' | 'pending' | 'review' | 'failed' | 'cancelled' | 'abandoned' | 'missing';
 
 const idempotencyStorageKey = (userId: string, planId: string) => `leamjobs:subscription-checkout:${userId}:${planId}`;
 
@@ -66,13 +66,19 @@ function SubscriptionPaymentResultPage() {
         return;
       }
 
-      const { payment, subscription, pending, failed, cancelled, manualReviewRequired, failureType } = result.data.data;
+      const { payment, subscription, pending, failed, cancelled, locallyAbandoned, manualReviewRequired, failureType } = result.data.data;
       setCheckoutExpiresAt(payment.checkoutExpiresAt);
       setCancellationRequested(payment.cancellationRequested);
       if (payment.status === 'SUCCESSFUL' && manualReviewRequired) {
         setResultState('review');
         setCanCancel(false);
         setReviewSubscriptionActive(subscription?.status === 'ACTIVE');
+        return;
+      }
+      if (locallyAbandoned || payment.locallyAbandoned) {
+        setResultState('abandoned');
+        setCanCancel(false);
+        clearAttemptKey(subscription?.plan?.id);
         return;
       }
       if (failed) {
@@ -312,6 +318,12 @@ function SubscriptionPaymentResultPage() {
           <h1>Payment cancelled</h1>
           <p>Your payment was cancelled and your subscription has not been activated. You can return to plans and try again when you are ready.</p>
           <Link className="subscription-action-button" to="/seeker/subscription">Return to plans</Link>
+        </> : null}
+        {resultState === 'abandoned' ? <>
+          <h1>Checkout abandoned</h1>
+          <p>Flutterwave did not create a transaction during the reconciliation window. This checkout was closed locally, not recorded as a provider-confirmed failure, and no subscription benefits were activated. You can start a new checkout. If you completed a delayed bank-transfer or USSD payment, contact support before paying again.</p>
+          <button type="button" className="subscription-action-button" onClick={() => setRetryCount((count) => count + 1)}>Check payment status</button>
+          <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Start a new checkout</Link>
         </> : null}
         {resultState === 'missing' ? <>
           <h1>We couldn’t identify this payment</h1>

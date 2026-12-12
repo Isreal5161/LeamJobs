@@ -280,6 +280,7 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
                 : status === 'SUCCESSFUL' ? 'Payment successful'
                 : status === 'PENDING' ? 'Payment pending'
                   : status === 'PROCESSING' ? 'Payment processing'
+                    : status === 'FAILED' && payment.payment.locallyAbandoned ? 'Checkout abandoned'
                     : status === 'FAILED' && payment.payment.providerCancellationConfirmed ? 'Payment cancelled'
                       : status === 'FAILED' ? 'Payment failed'
                       : status === 'CANCELLED' ? 'Payment cancelled'

@@ -2354,6 +2354,7 @@ export type AdminPayment = {
   lastVerificationAt: string | null;
   reconciliationAttemptCount: number;
   failureReason: string | null;
+  locallyAbandoned: boolean;
   webhookHistory: Array<{
     eventType: string | null;
     transactionId: string | null;
@@ -2583,6 +2584,20 @@ export function getAdminPayments(token: string, query: AdminPaymentsQuery = {}) 
   return request<AdminPaymentsResponse>({ method: 'GET', endpoint: `/admin/payments${queryString ? `?${queryString}` : ''}`, token });
 }
 
+export function reconcileAdminFlutterwavePayment(paymentId: string, token: string) {
+  return request<{
+    success: true;
+    data: {
+      paymentId: string;
+      status: AdminPaymentStatus;
+      transactionId: string | null;
+      verifiedAt: string | null;
+      localResolution: 'CHECKOUT_ABANDONED' | null;
+      manualReviewRequired: boolean;
+    };
+  }>({ method: 'POST', endpoint: `/admin/payments/${encodeURIComponent(paymentId)}/reconcile`, token });
+}
+
 export function getAdminConversionOperations(token: string, query: { status?: AdminConversionOperation['status'] | ''; staleMinutes?: number } = {}) {
   const params = new URLSearchParams({ limit: '50' });
   if (query.status) params.set('status', query.status);
@@ -2767,7 +2782,7 @@ export type SeekerSubscriptionState = {
     createdAt: string;
     updatedAt: string;
     plan: SeekerSubscriptionPlan | null;
-    payments: Array<{ id: string; subscriptionId: string | null; providerReference: string; transactionId: string | null; amount: string | null; currency: string; status: string; paymentType: string; provider: string; verifiedAt: string | null; createdAt: string; checkoutUrl: string | null; checkoutExpiresAt: string | null; cancellationRequested: boolean; checkoutSessionExpiredAt: string | null; manualReviewRequired?: boolean }>;
+    payments: Array<{ id: string; subscriptionId: string | null; providerReference: string; transactionId: string | null; amount: string | null; currency: string; status: string; paymentType: string; provider: string; verifiedAt: string | null; createdAt: string; checkoutUrl: string | null; checkoutExpiresAt: string | null; cancellationRequested: boolean; checkoutSessionExpiredAt: string | null; locallyAbandoned?: boolean; manualReviewRequired?: boolean }>;
   }>;
   currentSubscription: SeekerSubscriptionState['subscriptions'][number] | null;
   activeSubscription: SeekerSubscriptionState['subscriptions'][number] | null;
@@ -2806,6 +2821,7 @@ export type SeekerSubscriptionPaymentRecord = {
   checkoutExpiresAt: string | null;
   cancellationRequested: boolean;
   checkoutSessionExpiredAt: string | null;
+  locallyAbandoned?: boolean;
   manualReviewRequired?: boolean;
 };
 
@@ -2856,7 +2872,7 @@ export function createSeekerSubscriptionCheckout(planId: string, token: string, 
 }
 
 export function verifySeekerSubscriptionPayment(providerReference: string | undefined, transactionId: string | undefined, token: string, returnFailureState = false) {
-  return request<{ success: true; data: { payment: SeekerSubscriptionPaymentRecord; subscription: SeekerSubscriptionCheckoutRecord | null; alreadyVerified: boolean; pending?: boolean; failed?: boolean; cancelled?: boolean; manualReviewRequired?: boolean; failureType?: 'failed' | 'cancelled' } }>({
+  return request<{ success: true; data: { payment: SeekerSubscriptionPaymentRecord; subscription: SeekerSubscriptionCheckoutRecord | null; alreadyVerified: boolean; pending?: boolean; failed?: boolean; cancelled?: boolean; locallyAbandoned?: boolean; manualReviewRequired?: boolean; failureType?: 'failed' | 'cancelled' | 'abandoned' } }>({
     method: 'POST',
     endpoint: '/seeker/subscriptions/verify',
     body: { ...(providerReference ? { providerReference } : {}), ...(transactionId ? { transactionId } : {}), ...(returnFailureState ? { returnFailureState: true } : {}) },
@@ -3131,6 +3147,7 @@ export type ContractPayment = {
   checkoutExpiresAt?: string | null;
   cancellationRequested?: boolean;
   checkoutSessionExpiredAt?: string | null;
+  locallyAbandoned?: boolean;
   providerCancellationConfirmed?: boolean;
   manualReviewRequired?: boolean;
   manualReviewReason?: string | null;

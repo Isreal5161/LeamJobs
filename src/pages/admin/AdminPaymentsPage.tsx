@@ -9,6 +9,7 @@ import {
   getAdminPlatformFee,
   getAdminReleaseCandidates,
   getFreelancePaymentCapabilities,
+  reconcileAdminFlutterwavePayment,
   releaseAdminContract,
   updateAdminPlatformFee,
   type AdminAnalytics,
@@ -86,6 +87,7 @@ function AdminPaymentsPage() {
   const [draftFilters, setDraftFilters] = useState<PaymentFilters>(emptyFilters);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<AdminPayment | null>(null);
+  const [reconcilingPaymentId, setReconcilingPaymentId] = useState<string | null>(null);
   const [contracts, setContracts] = useState<AdminReleaseCandidate[]>([]);
   const [paymentCapabilities, setPaymentCapabilities] = useState<FreelancePaymentCapabilities | null>(null);
   const [paymentCapabilitiesError, setPaymentCapabilitiesError] = useState('');
@@ -265,6 +267,23 @@ function AdminPaymentsPage() {
   const clearFilters = () => {
     setDraftFilters(emptyFilters);
     setPaymentFilters(emptyFilters);
+  };
+
+  const reconcileSelectedPayment = async () => {
+    if (!selectedPayment || !token || selectedPayment.provider !== 'FLUTTERWAVE'
+      || !['SUBSCRIPTION', 'CONTRACT_FUNDING'].includes(selectedPayment.paymentType)
+      || reconcilingPaymentId) return;
+    setReconcilingPaymentId(selectedPayment.id);
+    setPaymentsError('');
+    const result = await reconcileAdminFlutterwavePayment(selectedPayment.id, token);
+    if (!result.ok) {
+      setPaymentsError(result.error.message || 'Payment reconciliation could not be completed.');
+    } else {
+      setMessage(`Provider reconciliation completed. Current payment status: ${label(result.data.data.status)}.`);
+      setSelectedPayment(null);
+      await loadPayments();
+    }
+    setReconcilingPaymentId(null);
   };
 
   const saveFeeSettings = async (event: FormEvent<HTMLFormElement>) => {
@@ -550,7 +569,7 @@ function AdminPaymentsPage() {
         {nextCursor ? <button type="button" className="payment-load-more" onClick={() => void loadPayments(nextCursor, true)} disabled={paymentsLoading}>{paymentsLoading ? 'Loading...' : 'Load more payments'} <FaChevronDown /></button> : null}
       </section> : null}
 
-      {canViewPayments && selectedPayment ? <div className="payment-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePaymentDetails(); }}><section className="payment-modal payment-details-modal" role="dialog" aria-modal="true" aria-labelledby="payment-details-title"><div className="payment-modal__header"><span>Payment details</span><button ref={paymentDetailsCloseRef} type="button" className="payment-modal__close" onClick={closePaymentDetails} aria-label="Close payment details"><FaTimes /></button></div><h2 id="payment-details-title">{selectedPayment.providerReference}</h2>{selectedPayment.manualReviewRequired ? <p className="payment-copy" role="status">{selectedPayment.paymentType === 'CONTRACT_FUNDING' && selectedPayment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Flutterwave confirmed multiple successful charges for this reference. Escrow funding is protected against duplicates; administrator review is required.' : selectedPayment.paymentType === 'CONTRACT_FUNDING' ? 'The provider payment is verified, but the contract escrow was not funded. Administrator review is required.' : `The provider payment is verified, but the subscription remains ${label(selectedPayment.context.subscriptionStatus ?? 'unknown')}. Manual review is required; no subscription access was activated.`}</p> : null}<div className="payment-details-grid"><div><span>Payment ID</span><strong>{selectedPayment.id}</strong></div><div><span>Provider reference</span><strong>{selectedPayment.providerReference}</strong></div><div><span>Transaction ID</span><strong>{selectedPayment.transactionId || 'Not recorded'}</strong></div><div><span>Payer</span><strong>{selectedPayment.payer.name}<small>{selectedPayment.payer.email}</small></strong></div><div><span>Payment type</span><strong>{label(selectedPayment.paymentType)}</strong></div><div><span>Amount</span><strong>{money(selectedPayment.amount, selectedPayment.currency)}</strong></div><div><span>Provider</span><strong>{label(selectedPayment.provider)}</strong></div><div><span>Status</span><strong>{label(selectedPayment.status)}</strong></div><div><span>Created</span><strong>{formatDate(selectedPayment.createdAt)}</strong></div><div><span>Verified</span><strong>{formatDate(selectedPayment.verifiedAt)}</strong></div><div><span>Related record</span><strong>{selectedPayment.context.jobTitle || selectedPayment.context.subscriptionPlan || 'Not linked'}</strong></div>{selectedPayment.manualReviewReasons.length ? <div><span>Review reasons</span><strong>{selectedPayment.manualReviewReasons.map(label).join(', ')}</strong></div> : null}{selectedPayment.context.subscriptionStatus ? <div><span>Subscription status</span><strong>{label(selectedPayment.context.subscriptionStatus)}</strong></div> : null}{selectedPayment.additionalProviderTransactionIds.length ? <div><span>Additional verified transaction IDs</span><strong>{selectedPayment.additionalProviderTransactionIds.join(', ')}</strong></div> : null}</div><button type="button" className="payment-heading-action" onClick={closePaymentDetails}>Close</button></section></div> : null}
+      {canViewPayments && selectedPayment ? <div className="payment-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePaymentDetails(); }}><section className="payment-modal payment-details-modal" role="dialog" aria-modal="true" aria-labelledby="payment-details-title"><div className="payment-modal__header"><span>Payment details</span><button ref={paymentDetailsCloseRef} type="button" className="payment-modal__close" onClick={closePaymentDetails} aria-label="Close payment details"><FaTimes /></button></div><h2 id="payment-details-title">{selectedPayment.providerReference}</h2>{selectedPayment.manualReviewRequired ? <p className="payment-copy" role="status">{selectedPayment.paymentType === 'CONTRACT_FUNDING' && selectedPayment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Flutterwave confirmed multiple successful charges for this reference. Escrow funding is protected against duplicates; administrator review is required.' : selectedPayment.paymentType === 'CONTRACT_FUNDING' ? 'The provider payment is verified, but the contract escrow was not funded. Administrator review is required.' : `The provider payment is verified, but the subscription remains ${label(selectedPayment.context.subscriptionStatus ?? 'unknown')}. Manual review is required; no subscription access was activated.`}</p> : null}<div className="payment-details-grid"><div><span>Payment ID</span><strong>{selectedPayment.id}</strong></div><div><span>Provider reference</span><strong>{selectedPayment.providerReference}</strong></div><div><span>Transaction ID</span><strong>{selectedPayment.transactionId || 'Not recorded'}</strong></div><div><span>Payer</span><strong>{selectedPayment.payer.name}<small>{selectedPayment.payer.email}</small></strong></div><div><span>Payment type</span><strong>{label(selectedPayment.paymentType)}</strong></div><div><span>Amount</span><strong>{money(selectedPayment.amount, selectedPayment.currency)}</strong></div><div><span>Provider</span><strong>{label(selectedPayment.provider)}</strong></div><div><span>Status</span><strong>{label(selectedPayment.status)}</strong></div><div><span>Created</span><strong>{formatDate(selectedPayment.createdAt)}</strong></div><div><span>Verified</span><strong>{formatDate(selectedPayment.verifiedAt)}</strong></div><div><span>Related record</span><strong>{selectedPayment.context.jobTitle || selectedPayment.context.subscriptionPlan || 'Not linked'}</strong></div>{selectedPayment.locallyAbandoned ? <div><span>Resolution</span><strong>Locally abandoned; provider did not confirm failure</strong></div> : null}{selectedPayment.manualReviewReasons.length ? <div><span>Review reasons</span><strong>{selectedPayment.manualReviewReasons.map(label).join(', ')}</strong></div> : null}{selectedPayment.context.subscriptionStatus ? <div><span>Subscription status</span><strong>{label(selectedPayment.context.subscriptionStatus)}</strong></div> : null}{selectedPayment.additionalProviderTransactionIds.length ? <div><span>Additional verified transaction IDs</span><strong>{selectedPayment.additionalProviderTransactionIds.join(', ')}</strong></div> : null}</div>{selectedPayment.provider === 'FLUTTERWAVE' && ['CONTRACT_FUNDING', 'SUBSCRIPTION'].includes(selectedPayment.paymentType) ? <button type="button" className="payment-heading-action" onClick={() => void reconcileSelectedPayment()} disabled={reconcilingPaymentId === selectedPayment.id}>{reconcilingPaymentId === selectedPayment.id ? 'Reconciling with Flutterwave…' : 'Reconcile with Flutterwave'}</button> : null}<button type="button" className="payment-heading-action" onClick={closePaymentDetails}>Close</button></section></div> : null}
     </div>
   );
 }
