@@ -2350,6 +2350,18 @@ export type AdminPayment = {
   manualReviewReason: string | null;
   manualReviewReasons: string[];
   additionalProviderTransactionIds: string[];
+  providerStatus: string | null;
+  lastVerificationAt: string | null;
+  reconciliationAttemptCount: number;
+  failureReason: string | null;
+  webhookHistory: Array<{
+    eventType: string | null;
+    transactionId: string | null;
+    attempts: number;
+    status: 'PROCESSED' | 'RETRY_SCHEDULED' | 'RECEIVED';
+    processedAt: string | null;
+    createdAt: string;
+  }>;
   verifiedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -3119,6 +3131,7 @@ export type ContractPayment = {
   checkoutExpiresAt?: string | null;
   cancellationRequested?: boolean;
   checkoutSessionExpiredAt?: string | null;
+  providerCancellationConfirmed?: boolean;
   manualReviewRequired?: boolean;
   manualReviewReason?: string | null;
   verifiedAt: string | null;

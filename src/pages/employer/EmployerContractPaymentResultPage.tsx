@@ -48,6 +48,7 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
     searchParams.get('transaction_id')
     ?? searchParams.get('transactionId')
   )?.trim() ?? undefined;
+  const providerCancellationRedirect = ['cancelled', 'canceled'].includes((searchParams.get('status') ?? '').toLowerCase());
   const [payment, setPayment] = useState<EmployerContractPaymentStatus | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -57,6 +58,7 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
   const [now, setNow] = useState(Date.now());
   const statusRequestInFlight = useRef(false);
   const cancelRequestInFlight = useRef(false);
+  const cancellationCallbackHandled = useRef('');
   const retryRequestInFlight = useRef(false);
   const mounted = useRef(true);
   const canOperate = context === 'ADMIN'
@@ -118,12 +120,15 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
       setError('This payment link is missing the contract or payment reference.');
       return () => { mounted.current = false; };
     }
-    void checkPaymentStatus();
+    if (!providerCancellationRedirect) void checkPaymentStatus();
     return () => { mounted.current = false; };
-  }, [canOperate, checkPaymentStatus, context, contractId, providerReference]);
+  }, [canOperate, checkPaymentStatus, context, contractId, providerCancellationRedirect, providerReference]);
 
   const handleCancel = async () => {
-    if (!token || !canOperate || !payment?.cancelEligible || cancelRequestInFlight.current) return;
+    if (!token
+      || !canOperate
+      || (!payment?.cancelEligible && !providerCancellationRedirect)
+      || cancelRequestInFlight.current) return;
     cancelRequestInFlight.current = true;
     setIsCancelling(true);
     setError('');
@@ -156,6 +161,14 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
       setIsCancelling(false);
     }
   };
+
+  useEffect(() => {
+    if (!providerCancellationRedirect || !token || !canOperate || !contractId || !providerReference) return;
+    const callbackKey = `${contractId}:${providerReference}:${transactionId ?? ''}`;
+    if (cancellationCallbackHandled.current === callbackKey) return;
+    cancellationCallbackHandled.current = callbackKey;
+    void handleCancel();
+  }, [canOperate, contractId, context, providerCancellationRedirect, providerReference, token, transactionId]);
 
   const handleRetry = async () => {
     if (!token || !canOperate || !payment?.retryEligible || retryRequestInFlight.current) return;
@@ -267,7 +280,8 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
                 : status === 'SUCCESSFUL' ? 'Payment successful'
                 : status === 'PENDING' ? 'Payment pending'
                   : status === 'PROCESSING' ? 'Payment processing'
-                    : status === 'FAILED' ? 'Payment failed'
+                    : status === 'FAILED' && payment.payment.providerCancellationConfirmed ? 'Payment cancelled'
+                      : status === 'FAILED' ? 'Payment failed'
                       : status === 'CANCELLED' ? 'Payment cancelled'
                         : status === 'REFUNDED' ? 'Payment refunded'
                           : 'Payment status unavailable'}

@@ -525,7 +525,24 @@ function AdminPaymentsPage() {
             <div><span className="payment-history-label">Type</span><strong>{label(payment.paymentType)}</strong></div>
             <div><span className="payment-history-label">Amount</span><strong>{money(payment.amount, payment.currency)}</strong></div>
             <div><span className="payment-history-label">Provider</span><strong>{label(payment.provider)}</strong></div>
-            <div><span className="payment-history-label">Status</span><span className={`payment-status payment-status--${payment.status.toLowerCase()}`}>{label(payment.status)}</span>{payment.manualReviewRequired ? <small role="status">{payment.paymentType === 'CONTRACT_FUNDING' && payment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Multiple provider-confirmed charges require review; escrow funding is protected against duplicates.' : payment.paymentType === 'CONTRACT_FUNDING' ? 'Provider payment verified, but escrow was not funded; administrator review is required.' : 'Verified payment requires manual review; subscription access was not activated.'}</small> : payment.paymentType === 'CONTRACT_FUNDING' ? <small>{isVerifiedFundingPayment(payment) ? 'Provider payment verified; escrow status is tracked separately.' : 'Not verified as escrow funding.'}</small> : null}</div>
+            <div>
+              <span className="payment-history-label">Status</span>
+              <span className={`payment-status payment-status--${payment.status.toLowerCase()}`}>{label(payment.status)}</span>
+              {payment.manualReviewRequired ? <small role="status">{payment.paymentType === 'CONTRACT_FUNDING' && payment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Multiple provider-confirmed charges require review; escrow funding is protected against duplicates.' : payment.paymentType === 'CONTRACT_FUNDING' ? 'Provider payment verified, but escrow was not funded; administrator review is required.' : 'Verified payment requires manual review; subscription access was not activated.'}</small> : payment.paymentType === 'CONTRACT_FUNDING' ? <small>{isVerifiedFundingPayment(payment) ? 'Provider payment verified; escrow status is tracked separately.' : 'Not verified as escrow funding.'}</small> : null}
+              <small>{label(payment.provider)} status: {payment.providerStatus ? label(payment.providerStatus) : 'No response recorded'}</small>
+              <small>Last checked: {formatDate(payment.lastVerificationAt)} · {payment.reconciliationAttemptCount} reconciliation attempts</small>
+              {payment.failureReason ? <small>Failure reason: {label(payment.failureReason)}</small> : null}
+              {payment.webhookHistory.length ? (
+                <details>
+                  <summary>Webhook history ({payment.webhookHistory.length})</summary>
+                  {payment.webhookHistory.map((event, index) => (
+                    <small key={`${event.createdAt}:${event.eventType ?? 'event'}:${index}`}>
+                      {event.eventType ? label(event.eventType) : 'Provider event'} · {label(event.status)} · {event.attempts} attempts · {formatDate(event.createdAt)}
+                    </small>
+                  ))}
+                </details>
+              ) : null}
+            </div>
             <div className="payment-history-date"><span className="payment-history-label">Date</span><strong>{formatDate(payment.createdAt)}</strong></div>
             <button type="button" className="payment-history-details" onClick={(event) => { paymentDetailsTriggerRef.current = event.currentTarget; setSelectedPayment(payment); }} aria-label={`View details for ${payment.providerReference}`}><FaEye /> Details</button>
           </article>)}

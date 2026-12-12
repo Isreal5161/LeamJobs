@@ -24,6 +24,7 @@ function SubscriptionPaymentResultPage() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
   const cancelRequestInFlight = useRef(false);
+  const cancellationCallbackHandled = useRef('');
   const verificationRequestRef = useRef<{ requestKey: string; request: ReturnType<typeof verifySeekerSubscriptionPayment> } | null>(null);
   const plansRef = useRef(plans);
   plansRef.current = plans;
@@ -33,6 +34,7 @@ function SubscriptionPaymentResultPage() {
     ?? searchParams.get('providerReference')
     ?? undefined;
   const transactionId = searchParams.get('transaction_id') ?? searchParams.get('transactionId') ?? undefined;
+  const providerCancellationRedirect = ['cancelled', 'canceled'].includes((searchParams.get('status') ?? '').toLowerCase());
   const planKey = (searchParams.get('plan') ?? '').trim().toUpperCase();
 
   useEffect(() => {
@@ -135,7 +137,10 @@ function SubscriptionPaymentResultPage() {
   };
 
   const handleCancelPayment = async () => {
-    if (cancelRequestInFlight.current || !canCancel || !providerReference || !token) return;
+    if (cancelRequestInFlight.current
+      || (!canCancel && !providerCancellationRedirect)
+      || !providerReference
+      || !token) return;
     cancelRequestInFlight.current = true;
     setIsCancelling(true);
     setCancelError('');
@@ -232,6 +237,14 @@ function SubscriptionPaymentResultPage() {
     }
   };
 
+  useEffect(() => {
+    if (!providerCancellationRedirect || resultState !== 'pending' || !providerReference || !token) return;
+    const callbackKey = `${providerReference}:${transactionId ?? ''}`;
+    if (cancellationCallbackHandled.current === callbackKey) return;
+    cancellationCallbackHandled.current = callbackKey;
+    void handleCancelPayment();
+  }, [providerCancellationRedirect, providerReference, resultState, token, transactionId]);
+
   const checkoutRemainingMs = checkoutExpiresAt
     ? Math.max(0, new Date(checkoutExpiresAt).getTime() - now)
     : null;
@@ -267,7 +280,7 @@ function SubscriptionPaymentResultPage() {
             ? "Your payment hasn't been completed yet. Your subscription has not been activated."
             : cancellationRequested
               ? 'Cancellation was requested, but the provider has not confirmed the final transaction state. The payment remains under review and another attempt is blocked until it is resolved.'
-              : 'We have not received final confirmation yet. No subscription access is granted until LeamJobs verifies a successful payment.'}</p>
+              : "We're confirming your payment with Flutterwave. You don't need to pay again. We'll update your payment status automatically."}</p>
           {checkoutRemainingMs !== null ? (
             <p className="subscription-result-note" role="status">
               {checkoutRemainingMs > 0
