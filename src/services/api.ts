@@ -2335,6 +2335,23 @@ export function getAdminAnalytics(token: string, query: { from?: string; to?: st
 export type AdminPaymentStatus = 'PENDING' | 'PROCESSING' | 'SUCCESSFUL' | 'FAILED' | 'CANCELLED' | 'REFUNDED';
 export type AdminPaymentType = 'SUBSCRIPTION' | 'CONTRACT_FUNDING' | 'OTHER';
 export type AdminPaymentProvider = 'FLUTTERWAVE' | 'PAYSTACK' | 'OTHER';
+export type AdminPaymentVerificationMismatch = {
+  reason: string;
+  providerReference: string | null;
+  transactionId: string | null;
+  expectedAmount: string | null;
+  actualAmount: string | null;
+  expectedCurrency: string | null;
+  actualCurrency: string | null;
+};
+export type AdminPaymentReconciliationError = {
+  category: 'FLUTTERWAVE_REQUEST_ERROR' | 'RECONCILIATION_ERROR';
+  httpStatus: number | null;
+  providerStatus: string | null;
+  providerCode: string | null;
+  outcomeUnknown: boolean;
+  recordedAt: string | null;
+};
 
 export type AdminPayment = {
   id: string;
@@ -2350,6 +2367,9 @@ export type AdminPayment = {
   manualReviewReason: string | null;
   manualReviewReasons: string[];
   additionalProviderTransactionIds: string[];
+  verificationMismatch: AdminPaymentVerificationMismatch | null;
+  verificationMismatches: AdminPaymentVerificationMismatch[];
+  reconciliationLastError: AdminPaymentReconciliationError | null;
   providerStatus: string | null;
   lastVerificationAt: string | null;
   reconciliationAttemptCount: number;

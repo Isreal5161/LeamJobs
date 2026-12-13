@@ -39,7 +39,7 @@ function SubscriptionPaymentResultPage() {
 
   useEffect(() => {
     if (!token || !user?.id) {
-      setResultState('failed');
+      setResultState('pending');
       return undefined;
     }
 
@@ -78,7 +78,6 @@ function SubscriptionPaymentResultPage() {
       if (locallyAbandoned || payment.locallyAbandoned) {
         setResultState('abandoned');
         setCanCancel(false);
-        clearAttemptKey(subscription?.plan?.id);
         return;
       }
       if (failed) {
@@ -284,7 +283,9 @@ function SubscriptionPaymentResultPage() {
           <h1>{canCancel ? 'Payment not completed' : 'Payment is being confirmed'}</h1>
           <p>{canCancel
             ? "Your payment hasn't been completed yet. Your subscription has not been activated."
-            : cancellationRequested
+            : !token
+              ? 'Your payment outcome is unresolved. Sign in again to check its status; do not make another payment until LeamJobs confirms the provider outcome.'
+              : cancellationRequested
               ? 'Cancellation was requested, but the provider has not confirmed the final transaction state. The payment remains under review and another attempt is blocked until it is resolved.'
               : "We're confirming your payment with Flutterwave. You don't need to pay again. We'll update your payment status automatically."}</p>
           {checkoutRemainingMs !== null ? (
@@ -321,9 +322,9 @@ function SubscriptionPaymentResultPage() {
         </> : null}
         {resultState === 'abandoned' ? <>
           <h1>Checkout abandoned</h1>
-          <p>Flutterwave did not create a transaction during the reconciliation window. This checkout was closed locally, not recorded as a provider-confirmed failure, and no subscription benefits were activated. You can start a new checkout. If you completed a delayed bank-transfer or USSD payment, contact support before paying again.</p>
+          <p>The checkout expired without a provider transaction being found. This is not a confirmed payment failure, so another payment remains blocked while LeamJobs continues reconciliation. If you completed a delayed bank-transfer or USSD payment, do not pay again; contact support if the status remains unresolved.</p>
           <button type="button" className="subscription-action-button" onClick={() => setRetryCount((count) => count + 1)}>Check payment status</button>
-          <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Start a new checkout</Link>
+          <Link className="subscription-action-button subscription-action-button--secondary" to="/seeker/subscription">Return to Subscription</Link>
         </> : null}
         {resultState === 'missing' ? <>
           <h1>We couldn’t identify this payment</h1>
