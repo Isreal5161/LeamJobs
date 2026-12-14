@@ -2349,8 +2349,9 @@ export type AdminPaymentReconciliationError = {
   httpStatus: number | null;
   providerStatus: string | null;
   providerCode: string | null;
+  providerMessage: string | null;
   outcomeUnknown: boolean;
-  operation?: 'SUBSCRIPTION_REFERENCE_LOOKUP' | 'SUBSCRIPTION_TRANSACTION_VERIFY' | null;
+  operation?: 'SUBSCRIPTION_REFERENCE_LOOKUP' | 'SUBSCRIPTION_TRANSACTION_VERIFY' | 'CONTRACT_PAYMENT_RECONCILIATION' | 'CONTRACT_REFERENCE_LOOKUP' | 'CONTRACT_TRANSACTION_VERIFY' | null;
   retryClass?: 'TRANSIENT' | 'DETERMINISTIC' | 'INCONCLUSIVE' | null;
   recordedAt: string | null;
 };
@@ -2372,6 +2373,19 @@ export type AdminPayment = {
   verificationMismatch: AdminPaymentVerificationMismatch | null;
   verificationMismatches: AdminPaymentVerificationMismatch[];
   reconciliationLastError: AdminPaymentReconciliationError | null;
+  reconciliationStatus: 'MANUAL_REVIEW' | 'LOCALLY_FAILED_EMPTY_RESULT' | 'PROVIDER_CONFIRMED_SUCCESS' | 'PROVIDER_CONFIRMED_FAILURE' | 'PERMANENT_ERROR_PAUSED' | 'TEMPORARY_PROVIDER_ERROR' | 'ABANDONMENT_GRACE_PERIOD' | 'AWAITING_PROVIDER_VERIFICATION' | 'PROCESSING' | 'RESOLVED';
+  reconciliationHistory: Array<{
+    event: string;
+    at: string | null;
+    providerStatus: string | null;
+    httpStatus: number | null;
+    providerMessage: string | null;
+    reason: string | null;
+  }>;
+  checkoutStatus: 'ACTIVE' | 'ABANDONED' | 'EXPIRED' | 'CLOSED';
+  localResolutionReason: string | null;
+  localResolutionAt: string | null;
+  abandonmentGraceElapsedAt: string | null;
   providerStatus: string | null;
   lastVerificationAt: string | null;
   lastReconciliationAttemptAt: string | null;
@@ -2380,6 +2394,7 @@ export type AdminPayment = {
   reconciliationSearchComplete: boolean;
   reconciliationAttemptCount: number;
   reconciliationEscalated: boolean;
+  reconciliationAutoPaused: boolean;
   failureReason: string | null;
   locallyAbandoned: boolean;
   checkoutExpiresAt: string | null;

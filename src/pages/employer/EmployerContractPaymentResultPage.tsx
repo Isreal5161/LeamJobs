@@ -304,7 +304,7 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
               <p className="employer-payment-result-note" role="status">
                 {checkoutRemainingMs > 0
                   ? `Checkout session expires in ${Math.floor(checkoutRemainingMs / 60_000)}:${String(Math.floor((checkoutRemainingMs % 60_000) / 1_000)).padStart(2, '0')}.`
-                  : 'Checkout session expired. The payment is still being reconciled; expiry alone does not confirm failure.'}
+                  : `Checkout session expired. A 30-minute confirmation grace period follows expiry${payment.payment.cancellationRequested ? ' or a later cancellation request' : ''}. LeamJobs will only make this attempt retryable after an authoritative empty provider lookup; expiry alone does not confirm failure.`}
               </p>
             ) : null}
           </>

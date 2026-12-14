@@ -556,6 +556,7 @@ function AdminPaymentsPage() {
               {payment.paymentType === 'SUBSCRIPTION' && payment.reconciliationAttemptCount > 0 && !payment.reconciliationSearchComplete ? <small>Historical reference search is incomplete; further windows will be checked automatically.</small> : null}
               {payment.lastSuccessfulProviderLookupAt ? <small>Last successful lookup: {formatDate(payment.lastSuccessfulProviderLookupAt)}</small> : null}
               {payment.reconciliationEscalated ? <small role="status">Automated reconciliation escalated for administrator review; background monitoring continues.</small> : null}
+              {payment.reconciliationAutoPaused ? <small role="alert">Automatic retries paused after a persistent technical or configuration error. Administrator verification is required.</small> : null}
               {payment.failureReason ? <small>Failure reason: {label(payment.failureReason)}</small> : null}
               {payment.webhookHistory.length ? (
                 <details>
@@ -605,7 +606,10 @@ function AdminPaymentsPage() {
               <div><span>Status</span><strong>{label(selectedPayment.status)}</strong></div>
               <div><span>Created</span><strong>{formatDate(selectedPayment.createdAt)}</strong></div>
               <div><span>Checkout expiry</span><strong>{formatDate(selectedPayment.checkoutExpiresAt)}</strong></div>
+              <div><span>Checkout condition</span><strong>{label(selectedPayment.checkoutStatus)}</strong></div>
+              <div><span>Reconciliation state</span><strong>{label(selectedPayment.reconciliationStatus)}</strong></div>
               <div><span>Session expired</span><strong>{formatDate(selectedPayment.checkoutSessionExpiredAt)}</strong></div>
+              <div><span>30-minute grace elapsed</span><strong>{formatDate(selectedPayment.abandonmentGraceElapsedAt)}</strong></div>
               <div><span>Verified</span><strong>{formatDate(selectedPayment.verifiedAt)}</strong></div>
               <div><span>Last attempt</span><strong>{formatDate(selectedPayment.lastReconciliationAttemptAt)}</strong></div>
               <div><span>Last successful provider lookup</span><strong>{formatDate(selectedPayment.lastSuccessfulProviderLookupAt)}</strong></div>
@@ -613,6 +617,9 @@ function AdminPaymentsPage() {
               <div><span>Historical reference search</span><strong>{selectedPayment.reconciliationAttemptCount === 0 ? 'Not started' : selectedPayment.reconciliationSearchComplete ? 'Complete' : 'Still progressing automatically'}</strong></div>
               <div><span>Reconciliation attempts</span><strong>{selectedPayment.reconciliationAttemptCount}</strong></div>
               {selectedPayment.reconciliationEscalated ? <div><span>Escalation</span><strong>Administrator review required; background monitoring continues</strong></div> : null}
+              {selectedPayment.reconciliationAutoPaused ? <div><span>Automatic retry state</span><strong>Paused; use manual verification after resolving the configuration or technical issue</strong></div> : null}
+              {selectedPayment.localResolutionReason ? <div><span>Local resolution reason</span><strong>{label(selectedPayment.localResolutionReason)}</strong></div> : null}
+              {selectedPayment.localResolutionAt ? <div><span>Local resolution time</span><strong>{formatDate(selectedPayment.localResolutionAt)}</strong></div> : null}
               <div><span>Related record</span><strong>{selectedPayment.context.jobTitle || selectedPayment.context.subscriptionPlan || 'Not linked'}</strong></div>
               {selectedPayment.locallyAbandoned ? <div><span>Resolution</span><strong>Locally abandoned; provider did not confirm failure</strong></div> : null}
               {selectedPayment.manualReviewReasons.length ? <div><span>Review reasons</span><strong>{selectedPayment.manualReviewReasons.map(label).join(', ')}</strong></div> : null}
@@ -642,7 +649,25 @@ function AdminPaymentsPage() {
                 {selectedPayment.reconciliationLastError.operation ? ` · ${label(selectedPayment.reconciliationLastError.operation)}` : ''}
                 {selectedPayment.reconciliationLastError.retryClass ? ` · ${label(selectedPayment.reconciliationLastError.retryClass)}` : ''}
                 {selectedPayment.reconciliationLastError.recordedAt ? ` · ${formatDate(selectedPayment.reconciliationLastError.recordedAt)}` : ''}
+                {selectedPayment.reconciliationLastError.providerMessage ? ` · ${selectedPayment.reconciliationLastError.providerMessage}` : ''}
               </p>
+            ) : null}
+            {selectedPayment.reconciliationHistory.length ? (
+              <section className="payment-copy" aria-label="Reconciliation history">
+                <h3>Reconciliation history</h3>
+                <ol>
+                  {selectedPayment.reconciliationHistory.map((event, index) => (
+                    <li key={`${event.at ?? 'event'}:${event.event}:${index}`}>
+                      <strong>{label(event.event)}</strong>
+                      {event.at ? ` · ${formatDate(event.at)}` : ''}
+                      {event.providerStatus ? ` · provider ${label(event.providerStatus)}` : ''}
+                      {event.httpStatus ? ` · HTTP ${event.httpStatus}` : ''}
+                      {event.reason ? ` · ${label(event.reason)}` : ''}
+                      {event.providerMessage ? ` · ${event.providerMessage}` : ''}
+                    </li>
+                  ))}
+                </ol>
+              </section>
             ) : null}
             {selectedPayment.provider === 'FLUTTERWAVE' && ['CONTRACT_FUNDING', 'SUBSCRIPTION'].includes(selectedPayment.paymentType) ? (
               <button type="button" className="payment-heading-action" onClick={() => void reconcileSelectedPayment()} disabled={reconcilingPaymentId === selectedPayment.id}>
