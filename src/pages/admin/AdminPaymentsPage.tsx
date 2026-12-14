@@ -550,6 +550,12 @@ function AdminPaymentsPage() {
               {payment.manualReviewRequired ? <small role="status">{payment.paymentType === 'CONTRACT_FUNDING' && payment.manualReviewReason === 'MULTIPLE_PROVIDER_SUCCESSES' ? 'Multiple provider-confirmed charges require review; escrow funding is protected against duplicates.' : payment.manualReviewReason === 'PROVIDER_SUCCESS_DETAILS_MISMATCH' ? 'Provider confirmed a successful payment with mismatched details; manual review is required.' : payment.paymentType === 'CONTRACT_FUNDING' ? 'Provider payment verified, but escrow was not funded; administrator review is required.' : 'Verified payment requires manual review; subscription access was not activated.'}</small> : payment.paymentType === 'CONTRACT_FUNDING' ? <small>{isVerifiedFundingPayment(payment) ? 'Provider payment verified; escrow status is tracked separately.' : 'Not verified as escrow funding.'}</small> : null}
               <small>{label(payment.provider)} status: {payment.providerStatus ? label(payment.providerStatus) : 'No response recorded'}</small>
               <small>Last checked: {formatDate(payment.lastVerificationAt)} · {payment.reconciliationAttemptCount} reconciliation attempts</small>
+              {payment.checkoutSessionExpiredAt ? <small>Checkout session expired: {formatDate(payment.checkoutSessionExpiredAt)}</small> : null}
+              {payment.locallyAbandoned ? <small role="status">Checkout abandoned locally; provider has not confirmed failure.</small> : null}
+              {payment.reconciliationNextRetryAt ? <small>Next retry: {formatDate(payment.reconciliationNextRetryAt)}</small> : null}
+              {payment.paymentType === 'SUBSCRIPTION' && payment.reconciliationAttemptCount > 0 && !payment.reconciliationSearchComplete ? <small>Historical reference search is incomplete; further windows will be checked automatically.</small> : null}
+              {payment.lastSuccessfulProviderLookupAt ? <small>Last successful lookup: {formatDate(payment.lastSuccessfulProviderLookupAt)}</small> : null}
+              {payment.reconciliationEscalated ? <small role="status">Automated reconciliation escalated for administrator review; background monitoring continues.</small> : null}
               {payment.failureReason ? <small>Failure reason: {label(payment.failureReason)}</small> : null}
               {payment.webhookHistory.length ? (
                 <details>
@@ -598,7 +604,15 @@ function AdminPaymentsPage() {
               <div><span>Provider</span><strong>{label(selectedPayment.provider)}</strong></div>
               <div><span>Status</span><strong>{label(selectedPayment.status)}</strong></div>
               <div><span>Created</span><strong>{formatDate(selectedPayment.createdAt)}</strong></div>
+              <div><span>Checkout expiry</span><strong>{formatDate(selectedPayment.checkoutExpiresAt)}</strong></div>
+              <div><span>Session expired</span><strong>{formatDate(selectedPayment.checkoutSessionExpiredAt)}</strong></div>
               <div><span>Verified</span><strong>{formatDate(selectedPayment.verifiedAt)}</strong></div>
+              <div><span>Last attempt</span><strong>{formatDate(selectedPayment.lastReconciliationAttemptAt)}</strong></div>
+              <div><span>Last successful provider lookup</span><strong>{formatDate(selectedPayment.lastSuccessfulProviderLookupAt)}</strong></div>
+              <div><span>Next scheduled retry</span><strong>{formatDate(selectedPayment.reconciliationNextRetryAt)}</strong></div>
+              <div><span>Historical reference search</span><strong>{selectedPayment.reconciliationAttemptCount === 0 ? 'Not started' : selectedPayment.reconciliationSearchComplete ? 'Complete' : 'Still progressing automatically'}</strong></div>
+              <div><span>Reconciliation attempts</span><strong>{selectedPayment.reconciliationAttemptCount}</strong></div>
+              {selectedPayment.reconciliationEscalated ? <div><span>Escalation</span><strong>Administrator review required; background monitoring continues</strong></div> : null}
               <div><span>Related record</span><strong>{selectedPayment.context.jobTitle || selectedPayment.context.subscriptionPlan || 'Not linked'}</strong></div>
               {selectedPayment.locallyAbandoned ? <div><span>Resolution</span><strong>Locally abandoned; provider did not confirm failure</strong></div> : null}
               {selectedPayment.manualReviewReasons.length ? <div><span>Review reasons</span><strong>{selectedPayment.manualReviewReasons.map(label).join(', ')}</strong></div> : null}
@@ -625,6 +639,8 @@ function AdminPaymentsPage() {
                 {selectedPayment.reconciliationLastError.providerStatus ? ` · ${label(selectedPayment.reconciliationLastError.providerStatus)}` : ''}
                 {selectedPayment.reconciliationLastError.providerCode ? ` · code ${selectedPayment.reconciliationLastError.providerCode}` : ''}
                 {selectedPayment.reconciliationLastError.outcomeUnknown ? ' · outcome unknown; continue reconciliation' : ''}
+                {selectedPayment.reconciliationLastError.operation ? ` · ${label(selectedPayment.reconciliationLastError.operation)}` : ''}
+                {selectedPayment.reconciliationLastError.retryClass ? ` · ${label(selectedPayment.reconciliationLastError.retryClass)}` : ''}
                 {selectedPayment.reconciliationLastError.recordedAt ? ` · ${formatDate(selectedPayment.reconciliationLastError.recordedAt)}` : ''}
               </p>
             ) : null}

@@ -2345,11 +2345,13 @@ export type AdminPaymentVerificationMismatch = {
   actualCurrency: string | null;
 };
 export type AdminPaymentReconciliationError = {
-  category: 'FLUTTERWAVE_REQUEST_ERROR' | 'RECONCILIATION_ERROR';
+  category: 'FLUTTERWAVE_REQUEST_ERROR' | 'RECONCILIATION_ERROR' | 'NO_PROVIDER_TRANSACTION_FOUND';
   httpStatus: number | null;
   providerStatus: string | null;
   providerCode: string | null;
   outcomeUnknown: boolean;
+  operation?: 'SUBSCRIPTION_REFERENCE_LOOKUP' | 'SUBSCRIPTION_TRANSACTION_VERIFY' | null;
+  retryClass?: 'TRANSIENT' | 'DETERMINISTIC' | 'INCONCLUSIVE' | null;
   recordedAt: string | null;
 };
 
@@ -2372,9 +2374,16 @@ export type AdminPayment = {
   reconciliationLastError: AdminPaymentReconciliationError | null;
   providerStatus: string | null;
   lastVerificationAt: string | null;
+  lastReconciliationAttemptAt: string | null;
+  lastSuccessfulProviderLookupAt: string | null;
+  reconciliationNextRetryAt: string | null;
+  reconciliationSearchComplete: boolean;
   reconciliationAttemptCount: number;
+  reconciliationEscalated: boolean;
   failureReason: string | null;
   locallyAbandoned: boolean;
+  checkoutExpiresAt: string | null;
+  checkoutSessionExpiredAt: string | null;
   webhookHistory: Array<{
     eventType: string | null;
     transactionId: string | null;
