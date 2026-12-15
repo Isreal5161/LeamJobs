@@ -291,7 +291,7 @@ function SubscriptionPaymentResultPage() {
           {checkoutRemainingMs !== null ? (
             <p className="subscription-result-note" role="status">
               {cancellationRequested
-                ? 'Cancellation was requested and Flutterwave is being checked now. A valid empty result uses a 5-minute safety grace from the cancellation request; a provider-confirmed failure is resolved immediately.'
+                ? 'Cancellation was requested and Flutterwave is being checked now. A provider-confirmed failure is resolved immediately. If the lookup is empty, the 5-minute safety grace starts at cancellation, but retry stays blocked until checkout expires and a fresh authoritative lookup is empty.'
                 : checkoutRemainingMs > 0
                 ? `Checkout session expires in ${Math.floor(checkoutRemainingMs / 60_000)}:${String(Math.floor((checkoutRemainingMs % 60_000) / 1_000)).padStart(2, '0')}.`
                 : 'Checkout session expired. A 5-minute safety grace follows expiry. LeamJobs will only make this attempt retryable after an authoritative empty provider lookup; expiry alone does not confirm failure.'}
