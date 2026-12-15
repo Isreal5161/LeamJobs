@@ -302,9 +302,11 @@ function EmployerContractPaymentResultPage({ context }: { context: PaymentResult
             ) : null}
             {hasPendingPayment && checkoutRemainingMs !== null ? (
               <p className="employer-payment-result-note" role="status">
-                {checkoutRemainingMs > 0
+                {payment.payment.cancellationRequested
+                  ? 'Cancellation was requested and Flutterwave is being checked now. A valid empty result uses a 5-minute safety grace from the cancellation request; a provider-confirmed failure is resolved immediately.'
+                  : checkoutRemainingMs > 0
                   ? `Checkout session expires in ${Math.floor(checkoutRemainingMs / 60_000)}:${String(Math.floor((checkoutRemainingMs % 60_000) / 1_000)).padStart(2, '0')}.`
-                  : `Checkout session expired. A 30-minute confirmation grace period follows expiry${payment.payment.cancellationRequested ? ' or a later cancellation request' : ''}. LeamJobs will only make this attempt retryable after an authoritative empty provider lookup; expiry alone does not confirm failure.`}
+                  : 'Checkout session expired. A 5-minute safety grace follows expiry. LeamJobs will only make this attempt retryable after an authoritative empty provider lookup; expiry alone does not confirm failure.'}
               </p>
             ) : null}
           </>

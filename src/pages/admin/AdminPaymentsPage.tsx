@@ -609,7 +609,7 @@ function AdminPaymentsPage() {
               <div><span>Checkout condition</span><strong>{label(selectedPayment.checkoutStatus)}</strong></div>
               <div><span>Reconciliation state</span><strong>{label(selectedPayment.reconciliationStatus)}</strong></div>
               <div><span>Session expired</span><strong>{formatDate(selectedPayment.checkoutSessionExpiredAt)}</strong></div>
-              <div><span>30-minute grace elapsed</span><strong>{formatDate(selectedPayment.abandonmentGraceElapsedAt)}</strong></div>
+              <div><span>5-minute safety grace elapsed</span><strong>{formatDate(selectedPayment.abandonmentGraceElapsedAt)}</strong></div>
               <div><span>Verified</span><strong>{formatDate(selectedPayment.verifiedAt)}</strong></div>
               <div><span>Last attempt</span><strong>{formatDate(selectedPayment.lastReconciliationAttemptAt)}</strong></div>
               <div><span>Last successful provider lookup</span><strong>{formatDate(selectedPayment.lastSuccessfulProviderLookupAt)}</strong></div>
