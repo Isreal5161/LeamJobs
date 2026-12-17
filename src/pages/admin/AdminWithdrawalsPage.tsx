@@ -52,6 +52,7 @@ function SummaryCards({ summary }: { summary: AdminWithdrawalSummary }) {
     ['Pending', String(summary.pending)],
     ['Processing', String(summary.processing)],
     ['Successful', String(summary.successful)],
+    ['Inconsistent successful', String(summary.inconsistentSuccessful)],
     ['Failed', String(summary.failed)],
     ['Reversed', String(summary.reversed)],
     ['Cancelled', String(summary.cancelled)],
@@ -107,6 +108,13 @@ function WithdrawalDetails({
           <span className={`admin-withdrawal-status admin-withdrawal-status--${withdrawal.status.toLowerCase()}`}>{label(withdrawal.status)}</span>
         </header>
 
+        {withdrawal.financialConsistencyWarnings.length ? (
+          <section className="admin-withdrawal-detail-section" role="alert" aria-label="Financial consistency warning">
+            <strong>Financial consistency requires review</strong>
+            <ul>{withdrawal.financialConsistencyWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+          </section>
+        ) : null}
+
         <section className="admin-withdrawal-detail-section">
           <h3>Withdrawal identity</h3>
           <div className="admin-withdrawal-detail-grid">
@@ -137,6 +145,9 @@ function WithdrawalDetails({
             <DetailField label="Transfer code">{withdrawal.providerInfo.transferCode}</DetailField>
             <DetailField label="Provider status">{label(withdrawal.providerInfo.status)}</DetailField>
             <DetailField label="Last reconciliation attempt">{withdrawal.providerInfo.lastReconciliationAt ? formatDate(withdrawal.providerInfo.lastReconciliationAt) : 'Not recorded'}</DetailField>
+            <DetailField label="Verification attempts">{String(withdrawal.providerInfo.reconciliationAttempts)}</DetailField>
+            <DetailField label="Next verification">{withdrawal.providerInfo.nextReconciliationAt ? formatDate(withdrawal.providerInfo.nextReconciliationAt) : null}</DetailField>
+            <DetailField label="Last verification error">{withdrawal.providerInfo.lastReconciliationError}</DetailField>
             <DetailField label="Failure information">{withdrawal.failureReason}</DetailField>
           </div>
         </section>
@@ -364,7 +375,7 @@ function AdminWithdrawalsPage() {
               <table className="admin-withdrawals-table">
                 <thead><tr>
                   <th scope="col">Withdrawal ID</th><th scope="col">Seeker</th><th scope="col">Amount</th><th scope="col">Provider</th>
-                  <th scope="col">Status</th><th scope="col">Requested</th><th scope="col">Last updated</th><th scope="col">Provider reference</th><th scope="col">Details</th>
+                  <th scope="col">Status</th><th scope="col">Consistency</th><th scope="col">Requested</th><th scope="col">Last updated</th><th scope="col">Provider reference</th><th scope="col">Details</th>
                 </tr></thead>
                 <tbody>
                   {withdrawals.map((withdrawal) => (
@@ -374,6 +385,7 @@ function AdminWithdrawalsPage() {
                       <td>{formatMoney(withdrawal.amount, withdrawal.currency)}</td>
                       <td>{withdrawal.provider ? label(withdrawal.provider) : 'Not recorded'}</td>
                       <td><span className={`admin-withdrawal-status admin-withdrawal-status--${withdrawal.status.toLowerCase()}`}>{label(withdrawal.status)}</span></td>
+                      <td>{withdrawal.financialConsistencyWarnings.length ? <small title={withdrawal.financialConsistencyWarnings.join(' ')}>{withdrawal.financialConsistencyWarnings.length} warning(s)</small> : 'OK'}</td>
                       <td>{formatDate(withdrawal.requestedAt)}</td>
                       <td>{formatDate(withdrawal.updatedAt)}</td>
                       <td>{withdrawal.providerTransferCode ?? withdrawal.providerReference ?? 'Not recorded'}</td>

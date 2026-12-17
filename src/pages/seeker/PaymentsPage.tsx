@@ -888,7 +888,7 @@ function PaymentsPage() {
         <div className="payment-list" aria-busy={loadingMore.transactions}>
           {transactions.length > 0 ? transactions.map((transaction) => (
             <article className="payment-row payment-row--transaction" key={transaction.id}>
-              <div><strong>{transactionLabel(transaction.type)}</strong><p>{formatDate(transaction.createdAt)}</p></div>
+              <div><strong>{transactionLabel(transaction.type)}</strong><p>{formatDate(transaction.createdAt)}</p>{transaction.status ? <span className={`payment-status payment-status--${statusClass(transaction.status)}`}>{statusLabel(transaction.status)}</span> : null}</div>
               <div><strong>{formatMoney(transaction.amount, transaction.currency)}</strong><p>{transaction.currency}</p></div>
               <div><strong>{formatMoney(transaction.balanceAfter, transaction.currency)}</strong><p>Balance after this transaction</p></div>
             </article>

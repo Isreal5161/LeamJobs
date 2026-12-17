@@ -2444,6 +2444,7 @@ export type AdminWithdrawalSummary = {
   pending: number;
   processing: number;
   successful: number;
+  inconsistentSuccessful: number;
   failed: number;
   reversed: number;
   cancelled: number;
@@ -2458,6 +2459,7 @@ export type AdminWithdrawal = {
   currency: string;
   provider: AdminWithdrawalProvider | null;
   status: AdminWithdrawalStatus;
+  financialConsistencyWarnings: string[];
   requestedAt: string;
   updatedAt: string;
   providerReference: string | null;
@@ -2484,6 +2486,7 @@ export type AdminWithdrawalDetails = {
   payoutAmount: string;
   currency: string;
   status: AdminWithdrawalStatus;
+  financialConsistencyWarnings: string[];
   provider: AdminWithdrawalProvider | null;
   providerReference: string | null;
   requestedAt: string;
@@ -2505,6 +2508,10 @@ export type AdminWithdrawalDetails = {
     status: string;
     lastReconciliationAt: string | null;
     reconciliationTimestampRecorded: boolean;
+    reconciliationAttempts: number;
+    nextReconciliationAt: string | null;
+    lastReconciliationError: string | null;
+    verifiedTransferId: string | null;
   };
   payout: {
     id: string;
@@ -2538,6 +2545,8 @@ export type AdminWithdrawalDetails = {
     eventType: string | null;
     attempts: number;
     lastError: string | null;
+    nextAttemptAt: string | null;
+    transactionId: string | null;
     createdAt: string;
     processedAt: string | null;
   }[];
@@ -4032,6 +4041,7 @@ export type SeekerPaymentItem = {
 export type SeekerTransactionItem = {
   id: string;
   type: string;
+  status: string | null;
   amount: string;
   currency: string;
   description: string | null;
