@@ -825,13 +825,13 @@
 @media (max-width: 767px) {
   .seeker-layout__shell,
   .employer-layout__shell {
-    width: min(100% - 1.5rem, 520px);
+    width: min(100% - 1rem, 520px);
   }
 
   .seeker-layout .dashboard-topbar,
   .employer-layout .dashboard-topbar {
     gap: 0.4rem;
-    padding: 0.55rem 0.6rem;
+    padding: 0.55rem 0.45rem;
   }
 
   .seeker-layout .dashboard-topbar.dashboard-topbar--dashboard,
@@ -843,6 +843,7 @@
   .seeker-layout .dashboard-topbar.dashboard-topbar--dashboard .dashboard-topbar__brand,
   .employer-layout .dashboard-topbar.dashboard-topbar--dashboard .dashboard-topbar__brand {
     flex: 1 1 auto;
+    justify-content: flex-start;
     min-width: 0;
     max-width: calc(100% - 6.25rem);
   }
@@ -850,8 +851,8 @@
   .seeker-layout .dashboard-topbar.dashboard-topbar--dashboard .dashboard-topbar__brand .site-logo__image,
   .employer-layout .dashboard-topbar.dashboard-topbar--dashboard .dashboard-topbar__brand .site-logo__image {
     width: auto;
-    max-width: 6.75rem;
-    height: 28px;
+    max-width: 6.5rem;
+    height: 26px;
   }
 
   .seeker-layout .dashboard-topbar__brand .site-logo__tagline,
@@ -870,6 +871,7 @@
   .employer-layout .dashboard-topbar__brand {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     flex: 0 1 auto;
     gap: 0.28rem;
     min-width: 0;
@@ -894,6 +896,13 @@
 
   .account-menu__identity small {
     display: none;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .seeker-layout__shell,
+  .employer-layout__shell {
+    width: min(100% - 2rem, 1664px);
   }
 }
 

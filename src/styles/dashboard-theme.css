@@ -323,4 +323,26 @@
   .admin-layout .dashboard-topbar__link--active {
     box-shadow: inset 3px 0 0 var(--dashboard-secondary);
   }
+
+  .admin-layout .dashboard-topbar__brand .site-logo__image {
+    width: auto;
+    max-width: 92px;
+    height: 23px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .seeker-layout .dashboard-topbar__brand .site-logo__image,
+  .employer-layout .dashboard-topbar__brand .site-logo__image,
+  .admin-layout .dashboard-topbar__brand .site-logo__image {
+    width: auto;
+    max-width: 138px;
+    height: 38px;
+  }
+
+  .seeker-layout .dashboard-topbar__brand,
+  .employer-layout .dashboard-topbar__brand,
+  .admin-layout .dashboard-topbar__brand {
+    justify-content: flex-start;
+  }
 }

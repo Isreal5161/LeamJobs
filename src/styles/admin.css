@@ -234,15 +234,19 @@
   }
 
   .admin-layout .dashboard-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     position: relative;
     z-index: 50;
     gap: 0.45rem;
     min-height: 52px;
-    padding: 0.55rem 0.6rem;
+    padding: 0.55rem 0.5rem;
   }
 
   .admin-layout .dashboard-topbar__brand {
     flex: 1 1 auto;
+    justify-content: flex-start;
     gap: 0.25rem;
     min-width: 0;
     max-width: calc(100% - 6.25rem);
@@ -250,8 +254,8 @@
 
   .admin-layout .dashboard-topbar__brand .site-logo__image {
     width: auto;
-    max-width: 5.9rem;
-    height: 24px;
+    max-width: 5.75rem;
+    height: 23px;
     flex: 0 0 auto;
   }
 
@@ -326,7 +330,7 @@
   }
 
   .admin-layout__shell {
-    padding: 0.75rem 0.85rem 2rem;
+    padding: 0.75rem 0.65rem 2rem;
   }
 
   .admin-layout .dashboard-topbar__nav {
@@ -339,6 +343,10 @@
 
   .admin-layout .dashboard-topbar__utility {
     flex: 0 0 auto;
+  }
+
+  .admin-layout .dashboard-topbar {
+    padding-inline: 0.65rem;
   }
 }
 
